@@ -1,0 +1,13 @@
+xcb_util.c:561
+xcb_in.c:903
+xcb_conn.c:540
+xcb_conn.c:218
+AuRead.c:88
+
+
+could require MIT_MAGIC_COOKIE, probably want to do that, then don't need to call XauGetBestAuthByAddr and others
+figure out howh XauGetBestAuthByAddr works
+
+compute_auth gets hostname, display number, and authentication method (MIT-MAGIC-COOKIE)
+
+compute_auth first tests to see if mit-magic-cookie
