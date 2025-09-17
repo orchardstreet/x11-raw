@@ -11,8 +11,8 @@ all: $(TARGET) $(TARGET2)
 $(TARGET2): $(OBJECT_FILES_ASM)
 	ld -m elf_x86_64 -o $(TARGET2) $(OBJECT_FILES_ASM)
 
-obj/main2.o: src/main.asm
-	nasm -f elf64 -F dwarf -g src/main.asm -o obj/main2.o
+obj/main2.o: src/main.nasm
+	nasm -f elf64 -F dwarf -g src/main.nasm -o obj/main2.o -w+orphan-labels
 
 $(TARGET): $(OBJECT_FILES_C)
 	$(CC) -o $(TARGET) $(OBJECT_FILES_C) $(LDFLAGS)
