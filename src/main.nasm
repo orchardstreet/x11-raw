@@ -59,12 +59,11 @@ _start: ; Start of program----------------------------------------------------
 
     ; Get display number from display env value
     inc rax ; Move past ':' which we confirmed was there
-    mov rax, debug_display_number ;TODO REMOVE THIS DEBUG!!!!!!!!
-    mov rdi, rax ; Prepare call to strtoul_custom
+    mov rdi, rax ; Prepare call to strtoull_custom
     mov rsi, endptr
     mov rcx, rax
     push rcx
-    call strtoul_custom
+    call strtoull_custom
     pop rcx
     cmp rcx, [endptr]
     je exit.failure ; No valid number in display env value, exit
@@ -153,8 +152,8 @@ getenv_custom: ; Subroutine ----------------------------------------------------
 
         ret
 
-strtoul_custom: ; Subroutine------------------------------------------------------------------
-; strtoul_custom - Converts string at address in RDI to an unsigned 64-bit number.
+strtoull_custom: ; Subroutine------------------------------------------------------------------
+; strtoull_custom - Converts string at address in RDI to an unsigned 64-bit number.
 ;
 ; Description: A double pointer passed via RSI to the string passed via RDI is used to return 
 ; the address of the first non-ascii-number byte to the callee. If no conversion occurred, the 
@@ -162,7 +161,7 @@ strtoul_custom: ; Subroutine----------------------------------------------------
 ; the start of the string originally passed via RDI. Returns UINT64_MAX if an overflow occurs.
 ;
 ; IN: RDI = pointer to string to convert, RSI = double pointer to end of converted string
-; OUT: RAX = converted unsigned long (64-bit) number, or UINT64_MAX if overflow
+; OUT: RAX = converted unsigned long long (64-bit) number, or UINT64_MAX if overflow
 ; 
 ; Notes: String passed through RDI should be null character terminated.
 ; Remember to push any non-volatile registers if used.  This is a simple leaf function 
@@ -174,14 +173,14 @@ strtoul_custom: ; Subroutine----------------------------------------------------
     mov qword[rsi], rdi
 
     ; LOOP: Iterate r8 until byte[r8] is not an ascii number
-    .strtoul_scan_ascii_numbers_loop:
+    .strtoull_scan_ascii_numbers_loop:
         cmp byte[r8], '0' ;Are we an ascii number?, if not exit loop
-        jl .strtoul_scan_ascii_numbers_loop_end
+        jl .strtoull_scan_ascii_numbers_loop_end
         cmp byte[r8], '9'
-        ja .strtoul_scan_ascii_numbers_loop_end
+        ja .strtoull_scan_ascii_numbers_loop_end
         inc r8
-        jmp .strtoul_scan_ascii_numbers_loop
-    .strtoul_scan_ascii_numbers_loop_end:
+        jmp .strtoull_scan_ascii_numbers_loop
+    .strtoull_scan_ascii_numbers_loop_end:
     
     ; We were increasing r8 by each valid ascii number, if it equals
     ; the initial string address, then nothing to convert, 
@@ -201,23 +200,23 @@ strtoul_custom: ; Subroutine----------------------------------------------------
     xor r9, r9
     mov r10, 1
     mov r11, 10
-    .strtoul_convert_loop:
+    .strtoull_convert_loop:
         movzx rax, byte[r8]
         and rax, 0x0F ; Magic, convert ascii number to number
         mul r10
         jo .overflow
         add r9, rax
-        jo .overflow
+        jc .overflow
         cmp rdi, r8
-        je .strtoul_convert_loop_end 
+        je .strtoull_convert_loop_end 
         mov rax, r10
         mul r11 
         jo .overflow
         mov r10, rax
         dec r8
-        jmp .strtoul_convert_loop
+        jmp .strtoull_convert_loop
 
-    .strtoul_convert_loop_end:
+    .strtoull_convert_loop_end:
     mov rax, r9
     jmp .end_func
 
@@ -242,4 +241,3 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
-debug_display_number: db "x88",0

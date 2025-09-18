@@ -1,2 +1,3 @@
 x11-raw
+x11-raw-asm
 obj/*.o
