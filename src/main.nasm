@@ -167,65 +167,39 @@ strtoull_custom: ; Subroutine---------------------------------------------------
 ; Remember to push any non-volatile registers if used.  This is a simple leaf function 
 ; probably so no locals or stack nonsense needed.
 
-    ; Init registers
-    mov r8, rdi ;r8 to browse rdi
-    xor rax, rax ;0 out return value
-    mov qword[rsi], rdi
+    xor eax, eax ;holds result
+    mov r8, 10 ;what to divide result by each iteration (10)
 
-    ; LOOP: Iterate r8 until byte[r8] is not an ascii number
-    .strtoull_scan_ascii_numbers_loop:
-        cmp byte[r8], '0' ;Are we an ascii number?, if not exit loop
-        jl .strtoull_scan_ascii_numbers_loop_end
-        cmp byte[r8], '9'
-        ja .strtoull_scan_ascii_numbers_loop_end
-        inc r8
-        jmp .strtoull_scan_ascii_numbers_loop
-    .strtoull_scan_ascii_numbers_loop_end:
-    
-    ; We were increasing r8 by each valid ascii number, if it equals
-    ; the initial string address, then nothing to convert, 
-    ; RSI doesn't need changing, and ret function
-    cmp r8, rdi 
-    je .end_func
-
-    ; Save first invalid character address at [RSI] for callee
-    mov qword [rsi], r8
-    dec r8 ;move r8 to last valid character in string
-
-    ; LOOP: Iterate ascii number from right to left using r8
-    ; final result is stored in r9.  Each loop we do
-    ; r9 = byte[r8] * r10 + r9
-    ; r10 starts at 1 and is multiple by 10 each time using r11 
-    ; r11 is a constant 10
-    xor r9, r9
-    mov r10, 1
-    mov r11, 10
-    .strtoull_convert_loop:
-        movzx rax, byte[r8]
-        and rax, 0x0F ; Magic, convert ascii number to number
-        mul r10 ; This overflows on OF set
+    ; LOOP: Iterate rdi until byte[rdi] is not an ascii number
+    ; and convert as we go
+    .loop:
+        movzx ecx, byte[rdi]
+        cmp ecx, '0' ; Are we an ascii number?
+        jl .end
+        cmp ecx, '9'
+        ja .end ; If so, end
+        ; Add each ascii number, eax = eax * 10 + byte[rdi]
+        mul r8
         jo .overflow
-        add r9, rax
-        jc .overflow ; Add overflows on CF set
-        cmp rdi, r8
-        je .strtoull_convert_loop_end 
-        mov rax, r10
-        mul r11 ; This overflows on OF set
-        jo .overflow
-        mov r10, rax
-        dec r8
-        jmp .strtoull_convert_loop
-
-    .strtoull_convert_loop_end:
-    mov rax, r9
-    jmp .end_func
+        add eax, ecx
+        jc .overflow
+        inc rdi
+        jmp .loop
 
     .overflow:
-    mov rax, UINT64_MAX
+        mov rax, UINT64_MAX
+        .overflow_loop
+        inc rdi
+        movzx ecx, byte[rdi]
+        cmp ecx, '0' ;Are we an ascii number?
+        jl .end
+        cmp ecx, '9'
+        ja .end
+        jmp .overflow_loop
 
-    .end_func:
-    ret
-
+    .end:
+        mov [rsi], rdi
+        ret
 
 section .bss ; Memory allocated on start------------------------------------
 argc: resq 1
