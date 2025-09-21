@@ -1,3 +1,5 @@
 x11-raw
-x11-raw-asm
+x11-raw-nasm
+x11-raw-nasm-prod
+x11-raw-fasm
 obj/*.o

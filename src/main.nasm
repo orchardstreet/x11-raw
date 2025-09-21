@@ -172,19 +172,20 @@ strtoull_custom: ; Subroutine---------------------------------------------------
 
     ; LOOP: Iterate rdi until byte[rdi] is not an ascii number
     ; and convert as we go
-    .loop:
+    .strtoull_convert_loop:
         movzx ecx, byte[rdi]
         cmp ecx, '0' ; Are we an ascii number?
-        jl .end
+        jl .end_func
         cmp ecx, '9'
-        ja .end ; If so, end
-        ; Add each ascii number, eax = eax * 10 + byte[rdi]
+        ja .end_func ; If so, end
+        ; Add each ascii number, eax = eax * 10 + (byte[rdi] & 0x0f)
         mul r8
         jo .overflow
+        and ecx, 0x0F ; Magic, convert ascii number to number
         add eax, ecx
         jc .overflow
         inc rdi
-        jmp .loop
+        jmp .strtoull_convert_loop
 
     .overflow:
         mov rax, UINT64_MAX
@@ -192,12 +193,12 @@ strtoull_custom: ; Subroutine---------------------------------------------------
         inc rdi
         movzx ecx, byte[rdi]
         cmp ecx, '0' ;Are we an ascii number?
-        jl .end
+        jl .end_func
         cmp ecx, '9'
-        ja .end
+        ja .end_func
         jmp .overflow_loop
 
-    .end:
+    .end_func:
         mov [rsi], rdi
         ret
 
@@ -215,4 +216,3 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
-
