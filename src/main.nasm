@@ -203,14 +203,14 @@ strtoull_custom: ; Subroutine---------------------------------------------------
     .strtoull_convert_loop:
         movzx rax, byte[r8]
         and rax, 0x0F ; Magic, convert ascii number to number
-        mul r10
+        mul r10 ; This overflows on OF set
         jo .overflow
         add r9, rax
-        jc .overflow
+        jc .overflow ; Add overflows on CF set
         cmp rdi, r8
         je .strtoull_convert_loop_end 
         mov rax, r10
-        mul r11 
+        mul r11 ; This overflows on OF set
         jo .overflow
         mov r10, rax
         dec r8
@@ -223,7 +223,7 @@ strtoull_custom: ; Subroutine---------------------------------------------------
     .overflow:
     mov rax, UINT64_MAX
 
-    .end_func
+    .end_func:
     ret
 
 
@@ -241,3 +241,4 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
+
