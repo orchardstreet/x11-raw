@@ -189,7 +189,7 @@ strtoull_custom: ; Subroutine---------------------------------------------------
 
     .overflow:
         mov rax, UINT64_MAX
-        .overflow_loop
+        .overflow_loop:
         inc rdi
         movzx ecx, byte[rdi]
         cmp ecx, '0' ;Are we an ascii number?
