@@ -75,13 +75,20 @@ _start: ; Start of program----------------------------------------------------
     ; 9 digits long, a bit shorter than ULLONG_MAX, because the user doesn't
     ; need any final billions of displays for our game...
     inc rax ; Increment past ':' which we confirmed was there
+    push rax
     mov rdi, rax
     call validate_display_number ; Returns number of digits in display number
                                  ; and returns -1 if invalid or above 9 digits
+    pop rcx
     cmp rax, -1
     je exit.failure
 
-    ; rax contains valid digits
+    ; Copy rax ascii digits from string at rcx to x11_socket_path_end
+    ; ie for eg DISPLAY=:112, the 112 are copied to end of "/tmp/.X11-unix/X"
+    mov rsi, rcx
+    mov rdi, x11_socket_path_end
+    mov rcx, rax
+    rep movsb ; Copy string at rsi to rdi, using rcx bytes
 
     ; Get value of "XAUTHORITY" environment variable name, if any
     mov rdi, xauthority_env_name ; Pointer to "XAUTHORITY"
@@ -121,6 +128,7 @@ cmp byte[rdi], '0'
 jne .iterate_rdi_loop
 
 ;is zero, cannot be any ascii number afterward
+inc rax
 inc rdi
 cmp byte[rdi], '0'
 jl .valid
@@ -275,7 +283,6 @@ xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
 x11_socket_path: db 0,"/tmp/.X11-unix/X"
 x11_socket_path_end: times ULLONG_MAX_LEN db 0
-db 0
 valid_localhost_hostname: db "localhost:", 0
 valid_localhost_hostname_len: equ $ - valid_localhost_hostname - 1
 ; Misc constants
