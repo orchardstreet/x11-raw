@@ -70,19 +70,18 @@ _start: ; Start of program----------------------------------------------------
 
     .hostname_validated:
 
-    ; Get display number from display env value
+    ; Validate that there is a valid display number is $DISPLAY after ':'
+    ; 'Valid, for the purpose of this program means an ascii number up to
+    ; 9 digits long, a bit shorter than ULLONG_MAX, because the user doesn't
+    ; need any final billions of displays for our game...
     inc rax ; Increment past ':' which we confirmed was there
-    mov rdi, rax ; Prepare call to strtoull_custom
-    mov rsi, endptr
-    mov rcx, rax
-    push rcx
-    call strtoull_custom
-    pop rcx
-    cmp rcx, [endptr]
-    je exit.failure ; No valid number in display env value, exit
-    cmp rax, UINT64_MAX ;TODO use errno instead, not a big deal though
-    je exit.failure ; Display number too large, exit
-    mov [display_number], rax
+    mov rdi, rax
+    call validate_display_number ; Returns number of digits in display number
+                                 ; and returns -1 if invalid or above 9 digits
+    cmp rax, -1
+    je exit.failure
+
+    ; rax contains valid digits
 
     ; Get value of "XAUTHORITY" environment variable name, if any
     mov rdi, xauthority_env_name ; Pointer to "XAUTHORITY"
@@ -109,6 +108,50 @@ exit: ; Exit entire program ---------------------------------------------------
     syscall
 
 ; Subroutines -----------------------------------------------------------------
+
+validate_display_number: ; Subroutine ------------------------------------------
+; IN: rdi = string to validate as proper display number
+; OUT rax = number of digits of valid display number or -1 if invalid
+; 
+; A valid display number can only be up to 9 digits. A display number must be
+; present, even if 0. If a display number if 0 it cannot have any ascii
+; digits follow directly afterward.
+xor rax, rax ; Digit counter
+cmp byte[rdi], '0'
+jne .iterate_rdi_loop
+
+;is zero, cannot be any ascii number afterward
+inc rdi
+cmp byte[rdi], '0'
+jl .valid
+cmp byte[rdi], '9'
+ja .valid
+jmp .invalid
+
+.iterate_rdi_loop:
+    cmp byte[rdi], '0'
+    jl .iterate_rdi_loop_end
+    cmp byte[rdi], '9'
+    ja .iterate_rdi_loop_end
+
+    inc rax
+    cmp rax, ULLONG_MAX_LEN ;(10)
+    je .invalid ; Digits must be 9 or less
+
+    inc rdi
+    jmp .iterate_rdi_loop
+.iterate_rdi_loop_end:
+
+cmp rax, 0
+je .invalid ; No digits, invalid
+jmp .valid
+
+.invalid:
+mov rax, -1
+
+.valid:
+.end:
+ret
 
 getenv_custom: ; Subroutine ----------------------------------------------------
 ; getenv_custom -- Get an environment variable value
@@ -180,22 +223,22 @@ strtoull_custom: ; Subroutine---------------------------------------------------
 ; Remember to push any non-volatile registers if used.  This is a simple leaf function 
 ; probably so no locals or stack nonsense needed.
 
-    xor eax, eax ;holds result
+    xor rax, rax ;holds result
     mov r8, 10 ;what to divide result by each iteration (10)
 
     ; LOOP: Iterate rdi until byte[rdi] is not an ascii number
     ; and convert as we go
     .strtoull_convert_loop:
-        movzx ecx, byte[rdi]
-        cmp ecx, '0' ; Are we an ascii number?
+        movzx rcx, byte[rdi]
+        cmp rcx, '0' ; Are we an ascii number?
         jl .end_func
-        cmp ecx, '9'
+        cmp rcx, '9'
         ja .end_func ; If so, end
-        ; Add each ascii number, eax = eax * 10 + (byte[rdi] & 0x0f)
+        ; Add each ascii number, rax = rax * 10 + (byte[rdi] & 0x0f)
         mul r8
         jo .overflow
-        and ecx, 0x0F ; Magic, convert ascii number to number
-        add eax, ecx
+        and rcx, 0x0F ; Magic, convert ascii number to number
+        add rax, rcx
         jc .overflow
         inc rdi
         jmp .strtoull_convert_loop
@@ -204,10 +247,10 @@ strtoull_custom: ; Subroutine---------------------------------------------------
         mov rax, UINT64_MAX
         .overflow_loop:
         inc rdi
-        movzx ecx, byte[rdi]
-        cmp ecx, '0' ;Are we an ascii number?
+        movzx rcx, byte[rdi]
+        cmp rcx, '0' ;Are we an ascii number?
         jl .end_func
-        cmp ecx, '9'
+        cmp rcx, '9'
         ja .end_func
         jmp .overflow_loop
 
@@ -225,6 +268,7 @@ xauthority_env_value: resq 1
 display_number: resq 1
 
 section .data ; Data on disk----------------=--------------------------------
+ULLONG_MAX_LEN: equ 10
 display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
@@ -240,4 +284,3 @@ SYSCALL_EXIT_SUCCESS: equ 0
 SYSCALL_EXIT_FAILURE: equ 1
 ARGC_MAX_CUSTOM: equ 2000000
 UINT64_MAX: equ 0xFFFFFFFFFFFFFFFF
-ULLONG_MAX_LEN: equ 10
