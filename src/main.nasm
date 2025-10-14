@@ -18,11 +18,6 @@ section .text
 
 
 ; Misc constants-------------------------------------------------------------
-%define SYSCALL_EXIT 60
-%define SYSCALL_EXIT_SUCCESS 0
-%define SYSCALL_EXIT_FAILURE 1
-%define ARGC_MAX_CUSTOM 2000000
-%define UINT64_MAX 0xFFFFFFFFFFFFFFFF
 
 _start: ; Start of program----------------------------------------------------
 
@@ -53,12 +48,30 @@ _start: ; Start of program----------------------------------------------------
     call getenv_custom
     cmp rax, 0 ; If getenv found no DISPLAY value, exit program
     je exit.failure
-    cmp byte[rax], ':'
-    jne exit.failure
     mov [display_env_value], rax
 
+    ; Check for valid hostname in DISPLAY environment variable name
+    ; Display environment variable name has structure host:display[.screen]
+    ; This program only works on localhost, so only accepted host values
+    ; are nothing or 'localhost'
+    cmp byte[rax], ':'
+    je .hostname_validated ;not hostname, valid as localhost by default
+
+    ;A hostname is present, check that it is 'localhost:', if not exit
+    mov rsi, rax
+    mov rdi, valid_localhost_hostname
+    mov rcx, valid_localhost_hostname_len
+    cld
+    repe cmpsb
+    jnz exit.failure
+    add rax, valid_localhost_hostname_len
+    dec rax ; More simple...  not adding branching to handle a single off by one
+            ; we'll decrement back to ':' because of no increment on empty hostname
+
+    .hostname_validated:
+
     ; Get display number from display env value
-    inc rax ; Move past ':' which we confirmed was there
+    inc rax ; Increment past ':' which we confirmed was there
     mov rdi, rax ; Prepare call to strtoull_custom
     mov rsi, endptr
     mov rcx, rax
@@ -67,7 +80,7 @@ _start: ; Start of program----------------------------------------------------
     pop rcx
     cmp rcx, [endptr]
     je exit.failure ; No valid number in display env value, exit
-    cmp rax, UINT64_MAX
+    cmp rax, UINT64_MAX ;TODO use errno instead, not a big deal though
     je exit.failure ; Display number too large, exit
     mov [display_number], rax
 
@@ -216,3 +229,15 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
+x11_socket_path: db 0,"/tmp/.X11-unix/X"
+x11_socket_path_end: times ULLONG_MAX_LEN db 0
+db 0
+valid_localhost_hostname: db "localhost:", 0
+valid_localhost_hostname_len: equ $ - valid_localhost_hostname - 1
+; Misc constants
+SYSCALL_EXIT: equ 60
+SYSCALL_EXIT_SUCCESS: equ 0
+SYSCALL_EXIT_FAILURE: equ 1
+ARGC_MAX_CUSTOM: equ 2000000
+UINT64_MAX: equ 0xFFFFFFFFFFFFFFFF
+ULLONG_MAX_LEN: equ 10
