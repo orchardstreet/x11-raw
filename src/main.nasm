@@ -166,19 +166,19 @@ _start: ; Start of program----------------------------------------------------
     ; Get address length and address from xauth file
     lea rsi, [xauth_custom_struc + xauth_custom.address_length]
     lea rdx, [xauth_custom_struc + xauth_custom.address]
-    call read_xauth_counted_string
+    call read_counted_xauth_string
     ; Get number length and number from xauth file
     lea rsi, [xauth_custom_struc + xauth_custom.number_length]
     lea rdx, [xauth_custom_struc + xauth_custom.number]
-    call read_xauth_counted_string
+    call read_counted_xauth_string
     ; Get name length and name from xauth file
     lea rsi, [xauth_custom_struc + xauth_custom.name_length]
     lea rdx, [xauth_custom_struc + xauth_custom.name]
-    call read_xauth_counted_string
+    call read_counted_xauth_string
     ; Get data length and data from xauth file
     lea rsi, [xauth_custom_struc + xauth_custom.data_length]
     lea rdx, [xauth_custom_struc + xauth_custom.data]
-    call read_xauth_counted_string
+    call read_counted_xauth_string
 
     ; TODO close xauthority file
 
@@ -412,46 +412,6 @@ struc xauth_custom
     .data: resb 200
 endstruc
 
-struc FILE_custom
-    .flags: resd 1
-    alignb 8
-    .rpos: resq 1
-    .rend: resq 1
-    .close: resq 1
-    .wend: resq 1
-    .wpos: resq 1
-    .mustbezero_1: resq 1
-    .wbase: resq 1
-    .read: resq 1
-    .write: resq 1
-    .seek: resq 1
-    .buf: resq 1
-    .buf_size: resq 1
-    .prev: resq 1
-    .next: resq 1
-    alignb 2
-    .fd: resd 1
-    .pipe_pid: resd 1
-    alignb 8
-    .lockcount: resq 1
-    alignb 2
-    .mode: resd 1
-    .lock: resd 1
-    .lbf: resd 1
-    alignb 8
-    .cookie: resq 1
-    .off: resq 1
-    .getln_buf: resq 1
-    .mustbezero_2: resq 1
-    .shend: resq 1
-    .shlim: resq 1
-    .shcnt: resq 1
-    .prev_locked: resq 1
-    .next_locked: resq 1
-    .locale: resq 1
-    alignb 8
-endstruc
-
 section .bss ; Memory allocated on start------------------------------------
 argc: resq 1
 argv: resq 1
@@ -461,8 +421,6 @@ display_env_value: resq 1
 display_number: resq 1
 x11_unix_socket: resd 1
 display_number_digits: resb 1
-alignb 4
-FILE_custom_struc: resb FILE_custom_size
 alignb 2
 xauth_custom_struc: resb xauth_custom_size
 
@@ -487,6 +445,7 @@ sockaddr_un_custom_struc:
     iend
 test_data: db "endofstruc"
 sun_path_end_offset: equ 17
+
 ; Syscall constants ---------------------------------------
 SYS_EXIT: equ 60
 SYS_EXIT_SUCCESS: equ 0
