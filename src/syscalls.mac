@@ -1,0 +1,31 @@
+%ifndef SYSCALLS_ASM
+%define SYSCALLS_ASM
+
+;open()
+%define SYS_OPEN 2 ;rdi (const char *filename), rsi (int flags), rdx(int mode)
+%define O_RDONLY 0
+%define SYS_READ 0
+
+;socket()
+%define SYS_SOCKET 41 ;rdi (family), rsi (type), rdx(protocol)
+%define AF_UNIX 1
+%define SOCK_STREAM 1
+
+;connect()
+%define SYS_CONNECT 42 ;rdi (fd), rsi (struct sockaddr *uservaddr_) rdx(addrlen)
+
+;exit()
+%define SYS_EXIT 60
+%define SYS_EXIT_SUCCESS 0
+%define SYS_EXIT_FAILURE 1
+
+;fcntl()
+%define SYS_FCNTL 72 ;rdi (fd), rsi (unsigned int cmd), rdx(unsigned long arg)
+%define F_SETFD 2
+%define F_GETFL 3
+%define F_SETFL 4
+%define O_NONBLOCK 2048
+%define O_CLOEXEC 524288
+%define FD_CLOEXEC 1
+
+%endif

@@ -14,6 +14,8 @@
 BITS 64
 global _start
 
+%include "src/syscalls.mac"
+
 section .text
 
 _start: ; Start of program----------------------------------------------------
@@ -117,6 +119,7 @@ _start: ; Start of program----------------------------------------------------
     syscall
     cmp rax, 0
     jl exit.failure_custom
+    mov dword[xauth_file_fd], edi
 
     ; UNIX socket for x11
     mov rax, SYS_SOCKET
@@ -142,7 +145,6 @@ _start: ; Start of program----------------------------------------------------
 
     ; Change x11_unix_socket to non-blocking
     mov rax, SYS_FCNTL
-    mov edi, 18446744073709551611 ;TODO junk test command to make sure the upper part zeros out!
     mov edi, dword[x11_unix_socket]
     mov rsi, F_GETFL
     mov rdx, 0
@@ -161,6 +163,7 @@ _start: ; Start of program----------------------------------------------------
 
     ; Get data from xauthority (xauth) file
     ; Get family from xauth file
+    mov edi, dword[xauth_file_fd]
     mov rsi, xauth_custom_struc ;TODO change to LocalFamily or whatever the fuck
     call read_be_short
     ; Get address length and address from xauth file
@@ -195,7 +198,7 @@ exit: ; Exit entire program ---------------------------------------------------
     mov rdi, SYS_EXIT_FAILURE
     jmp .finish
 
-    .failure_custom
+    .failure_custom:
     mov rdi, rax
 
     .finish:
@@ -320,7 +323,7 @@ read_be_short: ; Subroutine-----------------------------------------------------
     mov word[rsi], ax
     ret
 
-read_counted_xauth_string ;Subroutine --------------------------------------------------------
+read_counted_xauth_string: ;Subroutine --------------------------------------------------------
 ; read_counted_xauth_string: Read two bytes of xauth length data from fd supplied to function
 ; then read that amount of bytes into the xauth buffer also supplied to the function
 ;
@@ -332,7 +335,7 @@ read_counted_xauth_string ;Subroutine ------------------------------------------
     cmp rdx, 200
     ja exit.failure ; Exit if cannot fit in buffer
     cmp rdx, 0 ; Skip reading if nothing to read TODO make sure struc members are initialized to 0
-    jmp .empty
+    je .empty
     mov rax, SYS_READ
     pop rsi ; Address of auth buffer
     syscall
@@ -418,6 +421,7 @@ argv: resq 1
 envp: resq 1
 endptr: resq 1
 display_env_value: resq 1
+xauth_file_fd: resd 1
 display_number: resq 1
 x11_unix_socket: resd 1
 display_number_digits: resb 1
@@ -426,8 +430,6 @@ xauth_custom_struc: resb xauth_custom_size
 
 
 section .data ; Data on disk-------------------------------------------------
-AF_UNIX: equ 1
-SOCK_STREAM: equ 1
 ULLONG_MAX_LEN: equ 10
 display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
@@ -445,29 +447,6 @@ sockaddr_un_custom_struc:
     iend
 test_data: db "endofstruc"
 sun_path_end_offset: equ 17
-
-; Syscall constants ---------------------------------------
-SYS_EXIT: equ 60
-SYS_EXIT_SUCCESS: equ 0
-SYS_EXIT_FAILURE: equ 1
-
-SYS_SOCKET: equ 41 ;rdi (family), rsi (type), rdx(protocol)
-
-SYS_CONNECT: equ 42 ;rdi (fd), rsi (struct sockaddr *uservaddr_) rdx(addrlen)
-
-SYS_FCNTL: equ 72 ;rdi (fd), rsi (unsigned int cmd), rdx(unsigned long arg)
-F_SETFD: equ 2
-F_GETFL: equ 3
-F_SETFL: equ 4
-O_NONBLOCK: equ 2048
-O_CLOEXEC: equ 524288
-FD_CLOEXEC: equ 1
-
-SYS_OPEN: equ 2 ;rdi (const char *filename), rsi (int flags), rdx(int mode)
-O_RDONLY: equ 0
-
-SYS_READ: equ 0
-
 
 ; Misc constants -----------------------------------------
 ARGC_MAX_CUSTOM: equ 2000000
