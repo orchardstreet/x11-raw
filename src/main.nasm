@@ -1,3 +1,4 @@
+; TODO align beginnnig of structures as largest elmement, and add buffer at end to align end at size of largest element
 ; Debugging tips:
 ; ctrl+l to compile and debug, ctrl+b up or down to move btw debugger and here
 ; x/5xb $reg - get memory referenced by register

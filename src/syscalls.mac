@@ -1,31 +1,362 @@
-%ifndef SYSCALLS_ASM
-%define SYSCALLS_ASM
+%ifndef SYSCALLS_LINUX_ASM
+%define SYSCALLS_LINUX_ASM
 
-;open()
-%define SYS_OPEN 2 ;rdi (const char *filename), rsi (int flags), rdx(int mode)
-%define O_RDONLY 0
-%define SYS_READ 0
+%define SYS_READ 0 ; unsigned int fd char *buf size_t count
+%define SYS_WRITE 1 ; unsigned int fd const char *buf size_t count
 
-;socket()
-%define SYS_SOCKET 41 ;rdi (family), rsi (type), rdx(protocol)
-%define AF_UNIX 1
-%define SOCK_STREAM 1
+; open()
+%define SYS_OPEN 2 ; const char *filename int flags umode_t mode
+%define SYS_O_RDONLY 0
+%define SYS_SYS_READ 0
 
-;connect()
-%define SYS_CONNECT 42 ;rdi (fd), rsi (struct sockaddr *uservaddr_) rdx(addrlen)
+%define SYS_CLOSE 3 ; unsigned int fd
+%define SYS_STAT 4 ; const char *filename struct __old_kernel_stat *statbuf
+%define SYS_FSTAT 5 ; unsigned int fd struct __old_kernel_stat *statbuf
+%define SYS_LSTAT 6 ; const char *filename struct __old_kernel_stat *statbuf
+%define SYS_POLL 7 ; struct pollfd *ufds unsigned int nfds int timeout
+%define SYS_LSEEK 8 ; unsigned int fd off_t offset unsigned int whence
+%define SYS_MMAP 9
+%define SYS_MPROTECT 10 ; unsigned long start size_t len unsigned long prot
+%define SYS_MUNMAP 11 ; unsigned long addr size_t len
+%define SYS_BRK 12 ; unsigned long brk
+%define SYS_RT_SIGACTION 13 ; int const struct sigaction * struct sigaction * size_t
+%define SYS_RT_SIGPROCMASK 14 ; int how sigset_t *set sigset_t *oset size_t sigsetsize
+%define SYS_RT_SIGRETURN 15
+%define SYS_IOCTL 16 ; unsigned int fd unsigned int cmd unsigned long arg
+%define SYS_PREAD64 17 ; unsigned int fd char *buf size_t count loff_t pos
+%define SYS_PWRITE64 18 ; unsigned int fd const char *buf size_t count loff_t pos
+%define SYS_READV 19 ; unsigned long fd const struct iovec *vec unsigned long vlen
+%define SYS_WRITEV 20 ; unsigned long fd const struct iovec *vec unsigned long vlen
+%define SYS_ACCESS 21 ; const char *filename int mode
+%define SYS_PIPE 22 ; int *fildes
+%define SYS_SELECT 23 ; int n fd_set *inp fd_set *outp fd_set *exp struct timeval *tvp
+%define SYS_SCHED_YIELD 24
+%define SYS_MREMAP 25 ; unsigned long addr unsigned long old_len unsigned long new_len unsigned long flags unsigned long new_addr
+%define SYS_MSYNC 26 ; unsigned long start size_t len int flags
+%define SYS_MINCORE 27 ; unsigned long start size_t len unsigned char * vec
+%define SYS_MADVISE 28 ; unsigned long start size_t len int behavior
+%define SYS_SHMGET 29 ; key_t key size_t size int flag
+%define SYS_SHMAT 30 ; int shmid char *shmaddr int shmflg
+%define SYS_SHMCTL 31 ; int shmid int cmd struct shmid_ds *buf
+%define SYS_DUP 32 ; unsigned int fildes
+%define SYS_DUP2 33 ; unsigned int oldfd unsigned int newfd
+%define SYS_PAUSE 34
+%define SYS_NANOSLEEP 35 ; struct __kernel_timespec *rqtp struct __kernel_timespec *rmtp
+%define SYS_GETITIMER 36 ; int which struct itimerval *value
+%define SYS_ALARM 37 ; unsigned int seconds
+%define SYS_SETITIMER 38 ; int which struct itimerval *value struct itimerval *ovalue
+%define SYS_GETPID 39
+%define SYS_SENDFILE 40 ; int out_fd int in_fd off_t *offset size_t count
+
+; socket()
+%define SYS_SOCKET 41 ; int int int
+%define SYS_AF_UNIX 1
+%define SYS_SOCK_STREAM 1
+
+%define SYS_CONNECT 42 ; int struct sockaddr * int
+%define SYS_ACCEPT 43 ; int struct sockaddr * int *
+%define SYS_SENDTO 44 ; int void * size_t unsigned struct sockaddr * int
+%define SYS_RECVFROM 45 ; int void * size_t unsigned struct sockaddr * int *
+%define SYS_SENDMSG 46 ; int fd struct user_msghdr *msg unsigned flags
+%define SYS_RECVMSG 47 ; int fd struct user_msghdr *msg unsigned flags
+%define SYS_SHUTDOWN 48 ; int int
+%define SYS_BIND 49 ; int struct sockaddr * int
+%define SYS_LISTEN 50 ; int int
+%define SYS_GETSOCKNAME 51 ; int struct sockaddr * int *
+%define SYS_GETPEERNAME 52 ; int struct sockaddr * int *
+%define SYS_SOCKETPAIR 53 ; int int int int *
+%define SYS_SETSOCKOPT 54 ; int fd int level int optname char *optval int optlen
+%define SYS_GETSOCKOPT 55 ; int fd int level int optname char *optval int *optlen
+%define SYS_CLONE 56 ; unsigned long unsigned long int * int * unsigned long
+%define SYS_FORK 57
+%define SYS_VFORK 58
+%define SYS_EXECVE 59 ; const char *filename const char *const *argv const char *const *envp
 
 ;exit()
-%define SYS_EXIT 60
+%define SYS_EXIT 60 ; int error_code
 %define SYS_EXIT_SUCCESS 0
 %define SYS_EXIT_FAILURE 1
 
-;fcntl()
-%define SYS_FCNTL 72 ;rdi (fd), rsi (unsigned int cmd), rdx(unsigned long arg)
+
+%define SYS_WAIT4 61 ; pid_t pid int *stat_addr int options struct rusage *ru
+%define SYS_KILL 62 ; pid_t pid int sig
+%define SYS_UNAME 63 ; struct old_utsname *
+%define SYS_SEMGET 64 ; key_t key int nsems int semflg
+%define SYS_SEMOP 65 ; int semid struct sembuf *sops unsigned nsops
+%define SYS_SEMCTL 66 ; int semid int semnum int cmd unsigned long arg
+%define SYS_SHMDT 67 ; char *shmaddr
+%define SYS_MSGGET 68 ; key_t key int msgflg
+%define SYS_MSGSND 69 ; int msqid struct msgbuf *msgp size_t msgsz int msgflg
+%define SYS_MSGRCV 70 ; int msqid struct msgbuf *msgp size_t msgsz long msgtyp int msgflg
+%define SYS_MSGCTL 71 ; int msqid int cmd struct msqid_ds *buf
+
+; fcntl()
+%define SYS_FCNTL 72 ; unsigned int fd unsigned int cmd unsigned long arg
 %define F_SETFD 2
 %define F_GETFL 3
 %define F_SETFL 4
 %define O_NONBLOCK 2048
 %define O_CLOEXEC 524288
 %define FD_CLOEXEC 1
+
+%define SYS_FLOCK 73 ; unsigned int fd unsigned int cmd
+%define SYS_FSYNC 74 ; unsigned int fd
+%define SYS_FDATASYNC 75 ; unsigned int fd
+%define SYS_TRUNCATE 76 ; const char *path long length
+%define SYS_FTRUNCATE 77 ; unsigned int fd unsigned long length
+%define SYS_GETDENTS 78 ; unsigned int fd struct linux_dirent *dirent unsigned int count
+%define SYS_GETCWD 79 ; char *buf unsigned long size
+%define SYS_CHDIR 80 ; const char *filename
+%define SYS_FCHDIR 81 ; unsigned int fd
+%define SYS_RENAME 82 ; const char *oldname const char *newname
+%define SYS_MKDIR 83 ; const char *pathname umode_t mode
+%define SYS_RMDIR 84 ; const char *pathname
+%define SYS_CREAT 85 ; const char *pathname umode_t mode
+%define SYS_LINK 86 ; const char *oldname const char *newname
+%define SYS_UNLINK 87 ; const char *pathname
+%define SYS_SYMLINK 88 ; const char *old const char *new
+%define SYS_READLINK 89 ; const char *path char *buf int bufsiz
+%define SYS_CHMOD 90 ; const char *filename umode_t mode
+%define SYS_FCHMOD 91 ; unsigned int fd umode_t mode
+%define SYS_CHOWN 92 ; const char *filename uid_t user gid_t group
+%define SYS_FCHOWN 93 ; unsigned int fd uid_t user gid_t group
+%define SYS_LCHOWN 94 ; const char *filename uid_t user gid_t group
+%define SYS_UMASK 95 ; int mask
+%define SYS_GETTIMEOFDAY 96 ; struct timeval *tv struct timezone *tz
+%define SYS_GETRLIMIT 97 ; unsigned int resource struct rlimit *rlim
+%define SYS_GETRUSAGE 98 ; int who struct rusage *ru
+%define SYS_SYSINFO 99 ; struct sysinfo *info
+%define SYS_TIMES 100 ; struct tms *tbuf
+%define SYS_PTRACE 101 ; long request long pid unsigned long addr unsigned long data
+%define SYS_GETUID 102
+%define SYS_SYSLOG 103 ; int type char *buf int len
+%define SYS_GETGID 104
+%define SYS_SETUID 105 ; uid_t uid
+%define SYS_SETGID 106 ; gid_t gid
+%define SYS_GETEUID 107
+%define SYS_GETEGID 108
+%define SYS_SETPGID 109 ; pid_t pid pid_t pgid
+%define SYS_GETPPID 110
+%define SYS_GETPGRP 111
+%define SYS_SETSID 112
+%define SYS_SETREUID 113 ; uid_t ruid uid_t euid
+%define SYS_SETREGID 114 ; gid_t rgid gid_t egid
+%define SYS_GETGROUPS 115 ; int gidsetsize gid_t *grouplist
+%define SYS_SETGROUPS 116 ; int gidsetsize gid_t *grouplist
+%define SYS_SETRESUID 117 ; uid_t ruid uid_t euid uid_t suid
+%define SYS_GETRESUID 118 ; uid_t *ruid uid_t *euid uid_t *suid
+%define SYS_SETRESGID 119 ; gid_t rgid gid_t egid gid_t sgid
+%define SYS_GETRESGID 120 ; gid_t *rgid gid_t *egid gid_t *sgid
+%define SYS_GETPGID 121 ; pid_t pid
+%define SYS_SETFSUID 122 ; uid_t uid
+%define SYS_SETFSGID 123 ; gid_t gid
+%define SYS_GETSID 124 ; pid_t pid
+%define SYS_CAPGET 125 ; cap_user_header_t header cap_user_data_t dataptr
+%define SYS_CAPSET 126 ; cap_user_header_t header const cap_user_data_t data
+%define SYS_RT_SIGPENDING 127 ; sigset_t *set size_t sigsetsize
+%define SYS_RT_SIGTIMEDWAIT 128 ; const sigset_t *uthese siginfo_t *uinfo const struct __kernel_timespec *uts size_t sigsetsize
+%define SYS_RT_SIGQUEUEINFO 129 ; pid_t pid int sig siginfo_t *uinfo
+%define SYS_RT_SIGSUSPEND 130 ; sigset_t *unewset size_t sigsetsize
+%define SYS_SIGALTSTACK 131 ; const struct sigaltstack *uss struct sigaltstack *uoss
+%define SYS_UTIME 132 ; char *filename struct utimbuf *times
+%define SYS_MKNOD 133 ; const char *filename umode_t mode unsigned dev
+%define SYS_USELIB 134 ; const char *library
+%define SYS_PERSONALITY 135 ; unsigned int personality
+%define SYS_USTAT 136 ; unsigned dev struct ustat *ubuf
+%define SYS_STATFS 137 ; const char * path struct statfs *buf
+%define SYS_FSTATFS 138 ; unsigned int fd struct statfs *buf
+%define SYS_SYSFS 139 ; int option unsigned long arg1 unsigned long arg2
+%define SYS_GETPRIORITY 140 ; int which int who
+%define SYS_SETPRIORITY 141 ; int which int who int niceval
+%define SYS_SCHED_SETPARAM 142 ; pid_t pid struct sched_param *param
+%define SYS_SCHED_GETPARAM 143 ; pid_t pid struct sched_param *param
+%define SYS_SCHED_SETSCHEDULER 144 ; pid_t pid int policy struct sched_param *param
+%define SYS_SCHED_GETSCHEDULER 145 ; pid_t pid
+%define SYS_SCHED_GET_PRIORITY_MAX 146 ; int policy
+%define SYS_SCHED_GET_PRIORITY_MIN 147 ; int policy
+%define SYS_SCHED_RR_GET_INTERVAL 148 ; pid_t pid struct __kernel_timespec *interval
+%define SYS_MLOCK 148 ; unsigned long start size_t len
+%define SYS_MUNLOCK 150 ; unsigned long start size_t len
+%define SYS_MUNLOCKALL 152
+%define SYS_VHANGUP 153
+%define SYS_MODIFY_LDT 154
+%define SYS_PIVOT_ROOT 155 ; const char *new_root const char *put_old
+%define SYS__SYSCTL 156
+%define SYS_PRCTL 157 ; int option unsigned long arg2 unsigned long arg3 unsigned long arg4 unsigned long arg5
+%define SYS_ARCH_PRCTL 158
+%define SYS_ADJTIMEX 159 ; struct __kernel_timex *txc_p
+%define SYS_SETRLIMIT 160 ; unsigned int resource struct rlimit *rlim
+%define SYS_CHROOT 161 ; const char *filename
+%define SYS_SYNC 162
+%define SYS_ACCT 163 ; const char *name 164 settimeofday A4 struct timeval *tv struct timezone *tz
+%define SYS_SETTIMEOFDAY 154 ; struct timeval *tv struct timezone *tz
+%define SYS_MOUNT 165 ; char *dev_name char *dir_name char *type unsigned long flags void *data
+%define SYS_UMOUNT2 166
+%define SYS_SWAPON 167 ; const char *specialfile int swap_flags
+%define SYS_SWAPOFF 168 ; const char *specialfile
+%define SYS_REBOOT 169 ; int magic1 int magic2 unsigned int cmd void *arg
+%define SYS_SETHOSTNAME 170 ; char *name int len
+%define SYS_SETDOMAINNAME 171 ; char *name int len
+%define SYS_IOPL 172
+%define SYS_IOPERM 173 ; unsigned long from unsigned long num int on
+%define SYS_CREATE_MODULE 174
+%define SYS_INIT_MODULE 175 ; void *umod unsigned long len const char *uargs
+%define SYS_DELETE_MODUL 176 ; const char *name_user unsigned int flags
+%define SYS_GET_KERNEL_SYMS 177
+%define SYS_QUERY_MODULE 178
+%define SYS_QUOTACTL 179 ; unsigned int cmd const char *special qid_t id void *addr
+%define SYS_NFSSERVCTL 180
+%define SYS_GETPMSG 181
+%define SYS_PUTPMSG 182
+%define SYS_AFS_SYSCALL 183
+%define SYS_TUXCALL 184
+%define SYS_SECURITY 185
+%define SYS_GETTID 186
+%define SYS_READAHEAD 187 ; int fd loff_t offset size_t count
+%define SYS_SETXATTR 188 ; const char *path const char *name const void *value size_t size int flags
+%define SYS_LSETXATTR 189 ; const char *path const char *name const void *value size_t size int flags
+%define SYS_FSETXATTR 190 ; int fd const char *name const void *value size_t size int flags
+%define SYS_GETXATTR 191 ; const char *path const char *name void *value size_t size
+%define SYS_LGETXATTR 192 ; const char *path const char *name void *value size_t size
+%define SYS_FGETXATTR 193 ; int fd const char *name void *value size_t size
+%define SYS_LISTXATTR 194 ; const char *path char *list size_t size
+%define SYS_LLISTXATTR 195 ; const char *path char *list size_t size
+%define SYS_FLISTXATTR 196 ; int fd char *list size_t size
+%define SYS_REMOVEXATTR 197 ; const char *path const char *name
+%define SYS_LREMOVEXATTR 198 ; const char *path const char *name
+%define SYS_FREMOVEXATTR 199 ; int fd const char *name
+%define SYS_TKILL 200 ; pid_t pid int sig
+%define SYS_TIME 201 ; time_t *tloc
+%define SYS_FUTEX 202 ; u32 *uaddr int op u32 val struct __kernel_timespec *utime u32 *uaddr2 u32 val3
+%define SYS_SCHED_SETAFFINITY 203 ; pid_t pid unsigned int len unsigned long *user_mask_ptr
+%define SYS_SCHED_GETAFFINITY 204 ; pid_t pid unsigned int len unsigned long *user_mask_ptr
+%define SYS_SET_THREAD_AREA 205
+%define SYS_IO_SETUP 206 ; unsigned nr_reqs aio_context_t *ctx
+%define SYS_IO_DESTROY 207 ; aio_context_t ctx
+%define SYS_IO_GETEVENTS 208 ; aio_context_t ctx_id long min_nr long nr struct io_event *events struct __kernel_timespec *timeout
+%define SYS_IO_SUBMIT 209 ; aio_context_t long struct iocb * *
+%define SYS_IO_CANCEL 210 ; aio_context_t ctx_id struct iocb *iocb struct io_event *result
+%define SYS_GET_THREAD_AREA 211
+%define SYS_LOOKUP_DCOOKIE 212 ; u64 cookie64 char *buf size_t len
+%define SYS_EPOLL_CREATE 213 ; int size
+%define SYS_EPOLL_CTL_OLD 214
+%define SYS_EPOLL_WAIT_OLD 215
+%define SYS_REMAP_FILE_PAGES 216 ; unsigned long start unsigned long size unsigned long prot unsigned long pgoff unsigned long flags
+%define SYS_GETDENTS64 217 ; unsigned int fd struct linux_dirent64 *dirent unsigned int count
+%define SYS_SET_TID_ADDRESS 218 ; int *tidptr
+%define SYS_RESTART_SYSCALL 219
+%define SYS_SEMTIMEDOP 220 ; int semid struct sembuf *sops unsigned nsops const struct __kernel_timespec *timeout
+%define SYS_FADVISE64 221 ; int fd loff_t offset size_t len int advice
+%define SYS_TIMER_CREATE 222 ; clockid_t which_clock struct sigevent *timer_event_spec timer_t * created_timer_id
+%define SYS_TIMER_SETTIME 223 ; timer_t timer_id int flags const struct __kernel_itimerspec *new_setting struct __kernel_itimerspec *old_setting
+%define SYS_TIMER_GETTIME 224 ; timer_t timer_id struct __kernel_itimerspec *setting
+%define SYS_TIMER_GETOVERRUN 225 ; timer_t timer_id
+%define SYS_TIMER_DELETE 226 ; timer_t timer_id
+%define SYS_CLOCK_SETTIME 227 ; clockid_t which_clock const struct __kernel_timespec *tp
+%define SYS_CLOCK_GETTIME 228 ; clockid_t which_clock struct __kernel_timespec *tp
+%define SYS_CLOCK_GETRES 229 ; clockid_t which_clock struct __kernel_timespec *tp
+%define SYS_CLOCK_NANOSLEEP 230 ; clockid_t which_clock int flags const struct __kernel_timespec *rqtp struct __kernel_timespec *rmtp
+%define SYS_EXIT_GROUP 231 ; int error_code
+%define SYS_EPOLL_WAIT 232 ; int epfd struct epoll_event *events int maxevents int timeout
+%define SYS_EPOLL_CTL 233 ; int epfd int op int fd struct epoll_event *event
+%define SYS_TGKILL 234 ; pid_t tgid pid_t pid int sig
+%define SYS_UTIMES 235 ; char *filename struct timeval *utimes
+%define SYS_VSERVER 236
+%define SYS_MBIND 237 ; unsigned long start unsigned long len unsigned long mode const unsigned long *nmask unsigned long maxnode unsigned flags
+%define SYS_SET_MEMPOLICY 238 ; int mode const unsigned long *nmask unsigned long maxnode
+%define SYS_GET_MEMPOLICY 239 ; int *policy unsigned long *nmask unsigned long maxnode unsigned long addr unsigned long flags
+%define SYS_MQ_OPEN 240 ; const char *name int oflag umode_t mode struct mq_attr *attr
+%define SYS_MQ_UNLINK 241 ; const char *name
+%define SYS_MQ_TIMEDSEND 242 ; mqd_t mqdes const char *msg_ptr size_t msg_len unsigned int msg_prio const struct __kernel_timespec *abs_timeout
+%define SYS_MQ_TIMEDRECEIVE 243 ; mqd_t mqdes char *msg_ptr size_t msg_len unsigned int *msg_prio const struct __kernel_timespec *abs_timeout
+%define SYS_MQ_NOTIFY 244 ; mqd_t mqdes const struct sigevent *notification
+%define SYS_MQ_GETSETATTR 245 ; mqd_t mqdes const struct mq_attr *mqstat struct mq_attr *omqstat
+%define SYS_KEXEC_LOAD 246 ; unsigned long entry unsigned long nr_segments struct kexec_segment *segments unsigned long flags
+%define SYS_WAITID 247 ; int which pid_t pid struct siginfo *infop int options struct rusage *ru
+%define SYS_ADD_KEY 247 ; const char *_type const char *_description const void *_payload size_t plen key_serial_t destringid
+%define SYS_REQUEST_KEY 249 ; const char *_type const char *_description const char *_callout_info key_serial_t destringid
+%define SYS_KEYCTL 250 ; int cmd unsigned long arg2 unsigned long arg3 unsigned long arg4 unsigned long arg5
+%define SYS_IOPRIO_SET 251 ; int which int who int ioprio - - -
+%define SYS_IOPRIO_GET 252 ; int which int who - - - -
+%define SYS_INOTIFY_INIT 253
+%define SYS_INOTIFY_ADD_WATCH 254 ; int fd const char *path u32 mask - - -
+%define SYS_INOTIFY_RM_WATCH 255 ; int fd __s32 wd - - - -
+%define SYS_MIGRATE_PAGES 256 ; pid_t pid unsigned long maxnode const unsigned long *from const unsigned long *to - -
+%define SYS_OPENAT 257 ; int dfd const char *filename int flags umode_t mode - -
+%define SYS_MKDIRAT 258 ; int dfd const char * pathname umode_t mode - - -
+%define SYS_MKNODAT 259 ; int dfd const char * filename umode_t mode unsigned dev - -
+%define SYS_FCHOWNAT 260 ; int dfd const char *filename uid_t user gid_t group int flag -
+%define SYS_FUTIMESAT 261 ; int dfd const char *filename struct timeval *utimes - - -
+%define SYS_NEWFSTATAT 262 ; int dfd const char *filename struct stat *statbuf int flag - -
+%define SYS_UNLINKAT 263 ; int dfd const char * pathname int flag - - -
+%define SYS_RENAMEAT 264 ; int olddfd const char * oldname int newdfd const char * newname - -
+%define SYS_LINKAT 265 ; int olddfd const char *oldname int newdfd const char *newname int flags -
+%define SYS_SYMLINKAT 266 ; const char * oldname int newdfd const char * newname - - -
+%define SYS_READLINKAT 267 ; int dfd const char *path char *buf int bufsiz - -
+%define SYS_FCHMODAT 268 ; int dfd const char * filename umode_t mode - - -
+%define SYS_FACCESSAT 269 ; int dfd const char *filename int mode - - -
+%define SYS_PSELECT6 270 ; int fd_set * fd_set * fd_set * struct __kernel_timespec * void *
+%define SYS_PPOLL 271 ; struct pollfd * unsigned int struct __kernel_timespec * const sigset_t * size_t -
+%define SYS_UNSHARE 272 ; unsigned long unshare_flags - - - - -
+%define SYS_SET_ROBUST_LIST 273 ; struct robust_list_head *head size_t len - - - -
+%define SYS_GET_ROBUST_LIST 274 ; int pid struct robust_list_head * *head_ptr size_t *len_ptr - - -
+%define SYS_SPLICE 275 ; int fd_in loff_t *off_in int fd_out loff_t *off_out size_t len unsigned int flags
+%define SYS_TEE 276 ; int fdin int fdout size_t len unsigned int flags - -
+%define SYS_SYNC_FILE_RANGE 287 ; int fd loff_t offset loff_t nbytes unsigned int flags - -
+%define SYS_VMSPLICE 278 ; int fd const struct iovec *iov unsigned long nr_segs unsigned int flags - -
+%define SYS_MOVE_PAGES 279 ; pid_t pid unsigned long nr_pages const void * *pages const int *nodes int *status int flags
+%define SYS_UTIMENSAT 280 ; int dfd const char *filename struct __kernel_timespec *utimes int flags - -
+%define SYS_EPOLL_PWAIT 281 ; int epfd struct epoll_event *events int maxevents int timeout const sigset_t *sigmask size_t sigsetsize
+%define SYS_SIGNALFD 282 ; int ufd sigset_t *user_mask size_t sizemask - - -
+%define SYS_TIMERFD_CREATE 283 ; int clockid int flags - - - -
+%define SYS_EVENTFD 284 ; unsigned int count - - - - -
+%define SYS_FALLOCATE 285 ; int fd int mode loff_t offset loff_t len - -
+%define SYS_TIMERFD_SETTIME 286 ; int ufd int flags const struct __kernel_itimerspec *utmr struct __kernel_itimerspec *otmr - -
+%define SYS_TIMERFD_GETTIME 287 ; int ufd struct __kernel_itimerspec *otmr - - - -
+%define SYS_ACCEPT4 288 ; int struct sockaddr * int * int - -
+%define SYS_SIGNALFD4 289 ; int ufd sigset_t *user_mask size_t sizemask int flags - -
+%define SYS_EVENTFD2 290 ; unsigned int count int flags - - - -
+%define SYS_EPOLL_CREATE1 291 ; int flags - - - - -
+%define SYS_DUP3 292 ; unsigned int oldfd unsigned int newfd int flags - - -
+%define SYS_PIPE2 293 ; int *fildes int flags - - - -
+%define SYS_INOTIFY_INIT1 294 ; int flags - - - - -
+%define SYS_PREADV 295 ; unsigned long fd const struct iovec *vec unsigned long vlen unsigned long pos_l unsigned long pos_h -
+%define SYS_PWRITEV 296 ; unsigned long fd const struct iovec *vec unsigned long vlen unsigned long pos_l unsigned long pos_h -
+%define SYS_RT_TGSIGQUEUEINFO 297 ; pid_t tgid pid_t pid int sig siginfo_t *uinfo - -
+%define SYS_PERF_EVENT_OPEN 298 ; struct perf_event_attr *attr_uptr pid_t pid int cpu int group_fd unsigned long flags -
+%define SYS_RECVMMSG 299 ; int fd struct mmsghdr *msg unsigned int vlen unsigned flags struct __kernel_timespec *timeout -
+%define SYS_FANOTIFY_INIT 300 ; unsigned int flags unsigned int event_f_flags - - - -
+%define SYS_FANOTIFY_MARK 301 ; int fanotify_fd unsigned int flags u64 mask int fd const char *pathname -
+%define SYS_PRLIMIT64 302 ; pid_t pid unsigned int resource const struct rlimit64 *new_rlim struct rlimit64 *old_rlim - -
+%define SYS_NAME_TO_HANDLE_AT 303 ; int dfd const char *name struct file_handle *handle int *mnt_id int flag -
+%define SYS_OPEN_BY_HANDLE_AT 304 ; int mountdirfd struct file_handle *handle int flags - - -
+%define SYS_CLOCK_ADJTIME 305 ; clockid_t which_clock struct __kernel_timex *tx - - - -
+%define SYS_SYNCFS 306 ; int fd - - - - -
+%define SYS_SENDMMSG 307 ; int fd struct mmsghdr *msg unsigned int vlen unsigned flags - -
+%define SYS_SETNS 308 ; int fd int nstype - - - -
+%define SYS_GETCPU 309 ; unsigned *cpu unsigned *node struct getcpu_cache *cache - - -
+%define SYS_PROCESS_VM_READV 310 ; pid_t pid const struct iovec *lvec unsigned long liovcnt const struct iovec *rvec unsigned long riovcnt unsigned long flags
+%define SYS_PROCESS_VM_WRITEV 311 ; pid_t pid const struct iovec *lvec unsigned long liovcnt const struct iovec *rvec unsigned long riovcnt unsigned long flags
+%define SYS_KCMP 312; pid_t pid1 pid_t pid2 int type unsigned long idx1 unsigned long idx2 -
+%define SYS_FINIT_MODULE 313 ; int fd const char *uargs int flags
+%define SYS_SCHED_SETATTR 314 ; pid_t pid struct sched_attr *attr unsigned int flags
+%define SYS_SCHED_GETATTR 315 ; pid_t pid struct sched_attr *attr unsigned int size unsigned int flags
+%define SYS_RENAMEAT2 316 ; int olddfd const char *oldname int newdfd const char *newname unsigned int flags
+%define SYS_SECCOMP 317 ; unsigned int op unsigned int flags void *uargs
+%define SYS_GETRANDOM 318 ; char *buf size_t count unsigned int flags
+%define SYS_MEMFD_CREATE 319 ; const char *uname_ptr unsigned int flags
+%define SYS_KEXEC_FILE_LOAD 320 ;j int kernel_fd int initrd_fd unsigned long cmdline_len const char *cmdline_ptr unsigned long flags
+%define SYS_BPF 321 ; int cmd union bpf_attr *attr unsigned int size
+%define SYS_EXECVEAT 322 ; int dfd const char *filename const char *const *argv const char *const *envp int flags
+%define SYS_USERFAULTFD 323 ; int flags
+%define SYS_MEMBARRIER 324 ; int cmd int flags
+%define SYS_MLOCK2 325 ; unsigned long start size_t len int flags
+%define SYS_COPY_FILE_RANGE 326 ; int fd_in loff_t *off_in int fd_out loff_t *off_out size_t len unsigned int flags
+%define SYS_PREADV2 327 ; unsigned long fd const struct iovec *vec unsigned long vlen unsigned long pos_l unsigned long pos_h rwf_t flags
+%define SYS_PWRITEV2 328 ; unsigned long fd const struct iovec *vec unsigned long vlen unsigned long pos_l unsigned long pos_h rwf_t flags
+%define SYS_PKEY_MPROTECT 329 ; unsigned long start size_t len unsigned long prot int pkey
+%define SYS_PKEY_ALLOC 330 ; unsigned long flags unsigned long init_val
+%define SYS_PKEY_FREE 331 ; int pkey
+%define SYS_STATX 332 ; int dfd const char *path unsigned flags unsigned mask struct statx *buffer
 
 %endif
