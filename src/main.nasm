@@ -15,7 +15,7 @@
 BITS 64
 global _start
 
-%include "src/syscalls.mac"
+%include "src/syscalls-linux.mac"
 
 section .text
 
