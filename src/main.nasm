@@ -1,3 +1,4 @@
+; TODO if no screen speified, screen number is 0
 ; TODO align beginnnig of structures as largest elmement, and add buffer at end to align end at size of largest element
 ; Debugging tips:
 ; ctrl+l to compile and debug, ctrl+b up or down to move btw debugger and here
@@ -16,6 +17,8 @@ BITS 64
 global _start
 
 %include "src/syscalls-linux.mac"
+%define UNIX_CONNECTION 0
+%define TCP_CONNECTION 1
 
 section .text
 
@@ -50,47 +53,20 @@ _start: ; Start of program----------------------------------------------------
     je exit.failure
     mov [display_env_value], rax
 
-    ; Check for valid hostname in DISPLAY environment variable name
-    ; Display environment variable name has structure host:display[.screen]
-    ; This program only works on localhost, so only accepted host values
-    ; are nothing or 'localhost'
-    cmp byte[rax], ':'
-    je .hostname_validated ;not hostname, valid as localhost by default
-
-    ;A hostname is present, check that it is 'localhost:', if not exit
-    mov rsi, rax
-    mov rdi, valid_localhost_hostname
-    mov rcx, valid_localhost_hostname_len
-    cld
-    repe cmpsb
-    jnz exit.failure
-    add rax, valid_localhost_hostname_len
-    dec rax ; More simple...  not adding branching to handle a single off by one
-            ; we'll decrement back to ':' because of no increment on empty hostname
-
-    .hostname_validated:
-
-    ; Validate that there is a valid display number in $DISPLAY env after ':'
-    ; Valid, for the purpose of this program means an ascii number up to
-    ; 9 digits long (a bit shorter than ULLONG_MAX) because the user doesn't
-    ; need any final billions of displays...
-    inc rax ; Increment past ':' which we confirmed was there
-    push rax
+    ; Validate value of "DISPLAY" environment variable
     mov rdi, rax
-    call validate_display_number ; Returns number of digits in display number
-                                 ; and returns -1 if invalid or above 9 digits
-    pop rcx
-    cmp rax, -1
-    je exit.failure
-    mov byte[display_number_digits], al
+    call get_properties_from_display_env
 
-    ; Copy rax ascii digits from string at rcx to x11_socket_path_end
-    ; ie for eg DISPLAY=:112, the 112 are copied to end of "/tmp/.X11-unix/X"
-    mov rsi, rcx
-    lea rdi, [sockaddr_un_custom_struc + sockaddr_un_custom.sun_path + sun_path_end_offset]
-    mov rcx, rax
-    cld
-    rep movsb ; Copy string at rsi to rdi, using rcx bytes
+    cmp rax, UNIX_CONNECTION
+    je .unix_connection
+    ;call connect_via_tcp
+    jmp exit.failure ; TCP not supported, TODO implement TCP connection
+    jmp .connected_to_x11_server
+
+    .unix_connection:
+    call connect_via_unix
+
+    .connected_to_x11_server:
 
     ; Get value of "XAUTHORITY" environment variable name, if any
     mov rdi, xauthority_env_name ; Pointer to "XAUTHORITY"
@@ -206,15 +182,145 @@ exit: ; Exit entire program ---------------------------------------------------
     mov rax, SYS_EXIT
     syscall
 
-; Subroutines -----------------------------------------------------------------
+; Subroutines ------------------------------------------------------------------
 
-validate_display_number: ; Subroutine ------------------------------------------
-; IN: rdi = string to validate as proper display number
-; OUT rax = number of digits of valid display number or -1 if invalid
+get_properties_from_display_env: ; Subroutine ----------------------------------
+; IN: rdi = string of DISPLAY env value
+; OUT: rax = either one of the following macros: UNIX_CONNECTION
+; or TCP_CONNECTION, indiciating the type of connection the display env is 
+; requesting.
+;
+; Description: Validates DISPLAY env value, else exists as failure. 
+; `x11_display number`, `x11_screen_number`, and `x11_protocol` all default to 
+; ascii string 0 but may be changed in this function
+; `x11_unix_socket_path` is set to either `unix_base` or a custom path from 
+; DISPLAY env
+
+; Display number and screen number are implicitly set to 0, unless changed
+mov [x11_display_number], zero_ascii_string
+mov [x11_screen_number], zero_ascii_string
+
+mov r8, rdi
+mov rax, UNIX_CONNECTION
+
+; Check for unix path specified
+; Path structure for unix path specified is as follows:
+; [unix:]/path[.screen]
+cmp byte[rdi], '/'
+je .unix_path_specified
+mov rsi, unix_and_colon
+mov rcx, unix_and_colon_len
+cld
+rep cmpsb
+jnz .unix_path_not_specified ; If does not start with '/' or 'unix:', xlib treats 
+                             ; this as unix path not specified, else specified
+add r8, unix_and_colon_len ; Skip past 'unix:'
+
+.unix_path_specified:
+    mov rdi, r8
+    ; stat the path ; TODO stat path size limit??
+    mov rax, SYS_STAT
+    mov rsi, stat_custom_struc
+    syscall
+    cmp rax, 0
+    je .path_found
+    ; Path was not found, if error other than file/dir does not exist, exit
+    ; as failure.
+    ; Otherwise 0 out the dot in path in case it was specifying a screen number 
+    ; and stat the path again to see if the path is found, if not found yet again
+    ; then exit as failure
+    cmp rax, -1
+    jne exit.failure_custom
+    cmp rax, ENOENT
+    je .file_not_found
+    cmp rax, ENOTDIR
+    je .file_not_found
+    jmp exit.failure_custom ; Stat failed for reason other than file/dir not found
+                            ; exit as failure
+    .file_not_found:
+        ; Search for dot, 0 it and stat again
+        mov rsi, '.'
+        call strchr
+        cmp rax, 0
+        je exit.failure
+        mov byte[rax], 0
+
+        ; Is there a valid screen number here?
+        inc rax
+        mov qword[x11_screen_number], rax ; Save in case it is
+        mov rdi, rax
+        call validate_display_or_screen_number
+        cmp rax, -1
+        je exit.failure
+        ; Yes, screen number is valid! :)
+        ; Is number null terminated?, if not exit
+        mov rdi, r8
+        add rdi, rax
+        cmp byte[rdi], 0
+        jne exit.failure 
+        ; Yes, path ends when it should, ie number is null terminated
+
+        mov rdi, r8 ; now we are trying to stat again what is at rdi
+        mov rax, SYS_STAT
+        mov rsi, stat_custom_struc
+        cmp rax, 0
+        jne exit.failure_custom
+        ; Path was found! :)
+
+    .path_found:
+    mov qword[x11_unix_socket_path], rdi 
+    mov rax, UNIX_CONNECTION
+    ; screen and display are implicitly set to 0, else screen set before
+    jmp .end
+
+
+.unix_path_not_specified:
+; Structure for unix path not specified is as follows:
+; [protocol /][domain]:disp_number[.screen]
+; Check for slash (text before slash is protocol), if text before slash 
+; is reads unix, ignore,
+; else 0 out slash and  save the protocol, skip past slash and 
+; check for domain, if a domain exists, and is unix, ignore, else
+; save domain. Skip past the colon, which *must* exist, and then
+; save disp_number, and then save sceen number.
+; If protocol and domain were not set, then move TCP_CONNECTION to rax at end
+
+mov qword[x11_unix_socket_path], x11_path_unix_base 
+
+.end:
+ret
+
+
+
+
+strchr_custom: ; Subroutine ----------------------------------------------------
+; IN: rdi = the string to scan, rsi = the character to scan for
+; OUT: rax = The address of the character if found, or 0 if not found
+; Scans the input string for a specified character up until a null character is
+; found
+xor rax, rax
+.scan_loop:
+cmp byte[rdi], 0
+je .end
+cmp byte[rdi], sil
+je .found
+inc rdi
+jmp .scan_loop
+
+.found:
+mov rax, rdi 
+
+.end:
+ret
+
+validate_display_or_screen_number: ; Subroutine --------------------------------
+; IN: rdi = string to validate as proper display or screen number
+; OUT rax = number of digits of valid display number or -1 if invalid or no
+; digits prsent
 ; 
-; A valid display number can only be up to 9 digits. A display number must be
-; present, even if 0. If a display number if 0 it cannot have any ascii
-; digits follow directly afterward.
+; A valid display/screen number can only be up to 9 digits. If a 
+; display/screen number is 0 it cannot have any ascii digits follow directly 
+; afterward.
     xor rax, rax ; Digit counter
     cmp byte[rdi], '0'
     jne .iterate_rdi_loop
@@ -396,6 +502,28 @@ strtoull_custom: ; Subroutine---------------------------------------------------
         ret
 
 ; Structures ----------------------------------------------------------
+struc stat_custom
+    .st_dev dq 1
+    .st_ino dq 1
+    .st_nlink dq 1
+    .st_mode dd 1
+    .st_uid dd 1
+    .st_gid dd 1
+    .__pad0 dd 1
+    .st_rdev dq 1
+    .st_size dq 1
+    .st_blksize dq 1
+    .st_blocks dq 1
+    .st_atime_sec dq 1
+    .st_atime_nsec dq 1
+    .st_mtime_sec dq 1
+    .st_mtime_nsec dq 1
+    .st_ctime_sec dq 1
+    .st_ctime_nsec dq 1
+    .__unused resb 3
+    alignb 8
+endstruc
+
 struc sockaddr_un_custom
     .sun_family: resw 1
     .sun_path: resb 108
@@ -423,11 +551,21 @@ envp: resq 1
 endptr: resq 1
 display_env_value: resq 1
 xauth_file_fd: resd 1
-display_number: resq 1
+; TODO move these pointers to .data with initialization of zero_ascii_string
+; and remove the initializers
+x11_display_number: resq 1
+x11_screen_number: resq 1
+x11_unix_socket_path: resq 1
 x11_unix_socket: resd 1
+x11_env_specified_protocol: resb 8
 display_number_digits: resb 1
 alignb 2
 xauth_custom_struc: resb xauth_custom_size
+alignb 2
+sockaddr_un_custom_struc: resb sockaddr_un_custom_size
+alignb 8 
+stat_custom_struc: resb stat_custom_size
+
 
 
 section .data ; Data on disk-------------------------------------------------
@@ -436,18 +574,16 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
-x11_socket_path: db 0,"/tmp/.X11-unix/X"
-x11_socket_path_end: times ULLONG_MAX_LEN db 0
-valid_localhost_hostname: db "localhost:", 0
-valid_localhost_hostname_len: equ $ - valid_localhost_hostname - 1
-alignb 2
-sockaddr_un_custom_struc:
-    istruc sockaddr_un_custom
-        at .sun_family, dw AF_UNIX
-        at .sun_path, db 0,"/tmp/.X11-unix/X" ; TODO make sure end of this is initialized to 0
-    iend
-test_data: db "endofstruc"
-sun_path_end_offset: equ 17
+unix_and_colon: db "unix:", 0
+unix_and_colon_len: equ $ - unix_and_colon - 1
+x11_path_unix_base: db "/tmp/.X11-unix/X", 0
+zero_ascii_string: db '0',0
+;alignb 2
+;sockaddr_un_custom_struc:
+;    istruc sockaddr_un_custom
+;        at .sun_family, dw AF_UNIX
+;        at .sun_path, times 108 db 0; TODO make sure end of this is initialized to 0
+;    iend
 
 ; Misc constants -----------------------------------------
 ARGC_MAX_CUSTOM: equ 2000000

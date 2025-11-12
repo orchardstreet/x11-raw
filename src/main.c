@@ -10,6 +10,8 @@
 #include <unistd.h>
 #include <X11/Xauth.h>
 #include <inttypes.h>
+#include <sys/stat.h>
+#include <sys/fstatat.h>
 /*#define USEXDMAUTH Don't use this as not supporting it now 
  * although I should at some point along with regular
  * UNIX socket and then TCP */
@@ -77,7 +79,7 @@ struct _xcb_in {
 
     struct reply_list *current_reply;
     struct reply_list **current_reply_tail; /* !TODO tail */
-    _xcb_map replies; /* head and tail of hash map single linked list */
+    ;_xcb_map replies; /* head and tail of hash map single linked list */
 
     struct event_list *events;
     struct event_list **events_tail; /*!TODO tail */
@@ -219,6 +221,8 @@ main(void)
 		char data[sizeof(unsigned short)];
 	};
 	struct authinfo_struct authinfo = {0};
+
+    printf("size of kstat: %zu", sizeof(struct kstat));
 
 	/* Get display name from DISPLAY environment variable */
 	if(!(display_name = getenv("DISPLAY")))
