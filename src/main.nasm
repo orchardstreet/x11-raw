@@ -48,7 +48,7 @@ _start: ; Start of program----------------------------------------------------
     ; Get value of "DISPLAY" environment variable name, if any
     mov rdi, display_env_name ; Pointer to "DISPLAY"
     mov rsi, display_env_name_len ; Length of "DISPLAY"
-    call getenv_custom
+    call getenv
     cmp rax, 0 ; If getenv found no DISPLAY value, exit program
     je exit.failure
     mov [display_env_value], rax
@@ -71,7 +71,7 @@ _start: ; Start of program----------------------------------------------------
     ; Get value of "XAUTHORITY" environment variable name, if any
     mov rdi, xauthority_env_name ; Pointer to "XAUTHORITY"
     mov rsi, XAUTHORITY_ENV_NAME_LEN ; Length of "XAUTHORITY"
-    call getenv_custom
+    call getenv
     cmp rax, 0 ; If getenv found no XAUTHORITY value, exit program
     je exit.failure
     cmp byte [rax], 0 ; If getenv XAUTHORITY value is empty, exit program
@@ -112,7 +112,7 @@ _start: ; Start of program----------------------------------------------------
     ; Connect to the abstract x11 UNIX socket in /tmp/.X11-unix
     mov rdi, rax
     mov rax, SYS_CONNECT
-    mov rsi, sockaddr_un_custom_struc
+    mov rsi, sockaddr_un_struc
     lea rdx, [2 + sun_path_end_offset]
     movzx r11, byte[display_number_digits]
     add rdx, r11
@@ -141,23 +141,23 @@ _start: ; Start of program----------------------------------------------------
     ; Get data from xauthority (xauth) file
     ; Get family from xauth file
     mov edi, dword[xauth_file_fd]
-    mov rsi, xauth_custom_struc ;TODO change to LocalFamily or whatever the fuck
+    mov rsi, xauth_struc ;TODO change to LocalFamily or whatever the fuck
     call read_be_short
     ; Get address length and address from xauth file
-    lea rsi, [xauth_custom_struc + xauth_custom.address_length]
-    lea rdx, [xauth_custom_struc + xauth_custom.address]
+    lea rsi, [xauth_struc + xauth.address_length]
+    lea rdx, [xauth_struc + xauth.address]
     call read_counted_xauth_string
     ; Get number length and number from xauth file
-    lea rsi, [xauth_custom_struc + xauth_custom.number_length]
-    lea rdx, [xauth_custom_struc + xauth_custom.number]
+    lea rsi, [xauth_struc + xauth.number_length]
+    lea rdx, [xauth_struc + xauth.number]
     call read_counted_xauth_string
     ; Get name length and name from xauth file
-    lea rsi, [xauth_custom_struc + xauth_custom.name_length]
-    lea rdx, [xauth_custom_struc + xauth_custom.name]
+    lea rsi, [xauth_struc + xauth.name_length]
+    lea rdx, [xauth_struc + xauth.name]
     call read_counted_xauth_string
     ; Get data length and data from xauth file
-    lea rsi, [xauth_custom_struc + xauth_custom.data_length]
-    lea rdx, [xauth_custom_struc + xauth_custom.data]
+    lea rsi, [xauth_struc + xauth.data_length]
+    lea rdx, [xauth_struc + xauth.data]
     call read_counted_xauth_string
 
     ; TODO close xauthority file
@@ -220,7 +220,7 @@ add r8, unix_and_colon_len ; Skip past 'unix:'
     mov rdi, r8
     ; stat the path ; TODO stat path size limit??
     mov rax, SYS_STAT
-    mov rsi, stat_custom_struc
+    mov rsi, stat_struc
     syscall
     cmp rax, 0
     je .path_found
@@ -262,7 +262,7 @@ add r8, unix_and_colon_len ; Skip past 'unix:'
 
         mov rdi, r8 ; now we are trying to stat again what is at rdi
         mov rax, SYS_STAT
-        mov rsi, stat_custom_struc
+        mov rsi, stat_struc
         cmp rax, 0
         jne exit.failure_custom
         ; Path was found! :)
@@ -293,7 +293,7 @@ ret
 
 
 
-strchr_custom: ; Subroutine ----------------------------------------------------
+strchr: ; Subroutine ----------------------------------------------------
 ; IN: rdi = the string to scan, rsi = the character to scan for
 ; OUT: rax = The address of the character if found, or 0 if not found
 ; Scans the input string for a specified character up until a null character is
@@ -358,8 +358,8 @@ validate_display_or_screen_number: ; Subroutine --------------------------------
         .valid:
         ret
 
-getenv_custom: ; Subroutine ----------------------------------------------------
-; getenv_custom -- Get an environment variable value
+getenv: ; Subroutine ----------------------------------------------------
+; getenv -- Get an environment variable value
 ;
 ; Description: Return the address of an environment variable value string 
 ; in envp given a corresponding environment variable name passed to the ; subroutine
@@ -502,7 +502,7 @@ strtoull_custom: ; Subroutine---------------------------------------------------
         ret
 
 ; Structures ----------------------------------------------------------
-struc stat_custom
+struc stat
     .st_dev dq 1
     .st_ino dq 1
     .st_nlink dq 1
@@ -524,12 +524,12 @@ struc stat_custom
     alignb 8
 endstruc
 
-struc sockaddr_un_custom
+struc sockaddr_un
     .sun_family: resw 1
     .sun_path: resb 108
 endstruc
 
-struc xauth_custom
+struc xauth
     .family: resw 1
     .address_length: resw 1
     .address: resb 200
@@ -560,11 +560,11 @@ x11_unix_socket: resd 1
 x11_env_specified_protocol: resb 8
 display_number_digits: resb 1
 alignb 2
-xauth_custom_struc: resb xauth_custom_size
+xauth_struc: resb xauth_size
 alignb 2
-sockaddr_un_custom_struc: resb sockaddr_un_custom_size
+sockaddr_un_struc: resb sockaddr_un_size
 alignb 8 
-stat_custom_struc: resb stat_custom_size
+stat_struc: resb stat_size
 
 
 
@@ -579,8 +579,8 @@ unix_and_colon_len: equ $ - unix_and_colon - 1
 x11_path_unix_base: db "/tmp/.X11-unix/X", 0
 zero_ascii_string: db '0',0
 ;alignb 2
-;sockaddr_un_custom_struc:
-;    istruc sockaddr_un_custom
+;sockaddr_unstruc:
+;    istruc sockaddr_un
 ;        at .sun_family, dw AF_UNIX
 ;        at .sun_path, times 108 db 0; TODO make sure end of this is initialized to 0
 ;    iend
