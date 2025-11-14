@@ -1,3 +1,4 @@
+; TODO abstract sockets start with @ not 0 !!!!!!!!!!!!!!!!!!!!! FIX TODO
 ; TODO if no screen speified, screen number is 0
 ; TODO align beginnnig of structures as largest elmement, and add buffer at end to align end at size of largest element
 ; Debugging tips:
@@ -17,8 +18,6 @@ BITS 64
 global _start
 
 %include "src/syscalls-linux.mac"
-%define UNIX_CONNECTION 0
-%define TCP_CONNECTION 1
 
 section .text
 
@@ -64,7 +63,7 @@ _start: ; Start of program----------------------------------------------------
     jmp .connected_to_x11_server
 
     .unix_connection:
-    call connect_via_unix
+    ;call connect_via_unix
 
     .connected_to_x11_server:
 
@@ -110,15 +109,15 @@ _start: ; Start of program----------------------------------------------------
     mov dword[x11_unix_socket], eax
 
     ; Connect to the abstract x11 UNIX socket in /tmp/.X11-unix
-    mov rdi, rax
-    mov rax, SYS_CONNECT
-    mov rsi, sockaddr_un_struc
-    lea rdx, [2 + sun_path_end_offset]
-    movzx r11, byte[display_number_digits]
-    add rdx, r11
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
+   ; mov rdi, rax
+   ; mov rax, SYS_CONNECT
+   ; mov rsi, sockaddr_un_struc
+   ; lea rdx, [2 + sun_path_end_offset]
+   ; movzx r11, byte[display_number_digits]
+   ; add rdx, r11
+   ; syscall
+   ; cmp rax, 0
+   ; jl exit.failure_custom
 
     ; Change x11_unix_socket to non-blocking
     mov rax, SYS_FCNTL
@@ -197,8 +196,6 @@ get_properties_from_display_env: ; Subroutine ----------------------------------
 ; DISPLAY env
 
 ; Display number and screen number are implicitly set to 0, unless changed
-mov [x11_display_number], zero_ascii_string
-mov [x11_screen_number], zero_ascii_string
 
 mov r8, rdi
 mov rax, UNIX_CONNECTION
@@ -214,10 +211,9 @@ cld
 rep cmpsb
 jnz .unix_path_not_specified ; If does not start with '/' or 'unix:', xlib treats 
                              ; this as unix path not specified, else specified
-add r8, unix_and_colon_len ; Skip past 'unix:'
+add rdi, unix_and_colon_len ; Skip past 'unix:'
 
 .unix_path_specified:
-    mov rdi, r8
     ; stat the path ; TODO stat path size limit??
     mov rax, SYS_STAT
     mov rsi, stat_struc
@@ -229,8 +225,6 @@ add r8, unix_and_colon_len ; Skip past 'unix:'
     ; Otherwise 0 out the dot in path in case it was specifying a screen number 
     ; and stat the path again to see if the path is found, if not found yet again
     ; then exit as failure
-    cmp rax, -1
-    jne exit.failure_custom
     cmp rax, ENOENT
     je .file_not_found
     cmp rax, ENOTDIR
@@ -263,6 +257,7 @@ add r8, unix_and_colon_len ; Skip past 'unix:'
         mov rdi, r8 ; now we are trying to stat again what is at rdi
         mov rax, SYS_STAT
         mov rsi, stat_struc
+        syscall
         cmp rax, 0
         jne exit.failure_custom
         ; Path was found! :)
@@ -284,6 +279,37 @@ add r8, unix_and_colon_len ; Skip past 'unix:'
 ; save domain. Skip past the colon, which *must* exist, and then
 ; save disp_number, and then save sceen number.
 ; If protocol and domain were not set, then move TCP_CONNECTION to rax at end
+mov r9, r8 ; to browse path with
+mov rdi, r8
+mov rsi, '/'
+call strchr
+cmp rax, 0
+je .get_domain 
+mov byte[rax], 0 ; 0 out slash
+inc rax ; move past slash
+mov r9, rax ; save position past slash
+
+mov rdi, r8
+mov rsi, unix_and_slash
+mov rcx, unix_and_slash_len
+cld
+rep cmpsb
+jz .get_domain ; If protocol is 'unix/', ignore
+mov qword[x11_protocol], r8 ; Save protocol
+
+je .get_domain ; we are at either start of path or one past slash
+mov rdi, r9
+mov rsi, ':'
+call strchr
+cmp rax, 0
+je exit.failure
+mov byte[rax], 0
+;TODO finish
+;cmp
+
+.get_domain:
+
+.no_protocol:
 
 mov qword[x11_unix_socket_path], x11_path_unix_base 
 
@@ -503,23 +529,23 @@ strtoull_custom: ; Subroutine---------------------------------------------------
 
 ; Structures ----------------------------------------------------------
 struc stat
-    .st_dev dq 1
-    .st_ino dq 1
-    .st_nlink dq 1
-    .st_mode dd 1
-    .st_uid dd 1
-    .st_gid dd 1
-    .__pad0 dd 1
-    .st_rdev dq 1
-    .st_size dq 1
-    .st_blksize dq 1
-    .st_blocks dq 1
-    .st_atime_sec dq 1
-    .st_atime_nsec dq 1
-    .st_mtime_sec dq 1
-    .st_mtime_nsec dq 1
-    .st_ctime_sec dq 1
-    .st_ctime_nsec dq 1
+    .st_dev resq 1
+    .st_ino resq 1
+    .st_nlink resq 1
+    .st_mode resd 1
+    .st_uid resd 1
+    .st_gid resd 1
+    .__pad0 resd 1
+    .st_rdev resq 1
+    .st_size resq 1
+    .st_blksize resq 1
+    .st_blocks resq 1
+    .st_atime_sec resq 1
+    .st_atime_nsec resq 1
+    .st_mtime_sec resq 1
+    .st_mtime_nsec resq 1
+    .st_ctime_sec resq 1
+    .st_ctime_nsec resq 1
     .__unused resb 3
     alignb 8
 endstruc
@@ -527,21 +553,20 @@ endstruc
 struc sockaddr_un
     .sun_family: resw 1
     .sun_path: resb 108
+    alignb 2
 endstruc
 
 struc xauth
     .family: resw 1
     .address_length: resw 1
     .address: resb 200
-    alignb 2
     .number_length: resw 1
     .number: resb 200
-    alignb 2
     .name_length: resw 1
     .name: resb 200
-    alignb 2
     .data_length: resw 1
     .data: resb 200
+    alignb 2
 endstruc
 
 section .bss ; Memory allocated on start------------------------------------
@@ -550,12 +575,14 @@ argv: resq 1
 envp: resq 1
 endptr: resq 1
 display_env_value: resq 1
-xauth_file_fd: resd 1
-; TODO move these pointers to .data with initialization of zero_ascii_string
-; and remove the initializers
 x11_display_number: resq 1
 x11_screen_number: resq 1
 x11_unix_socket_path: resq 1
+x11_protocol: resq 1
+x11_host: resq 1
+xauth_file_fd: resd 1
+; TODO move these pointers to .data with initialization of zero_ascii_string
+; and remove the initializers
 x11_unix_socket: resd 1
 x11_env_specified_protocol: resb 8
 display_number_digits: resb 1
@@ -569,15 +596,16 @@ stat_struc: resb stat_size
 
 
 section .data ; Data on disk-------------------------------------------------
-ULLONG_MAX_LEN: equ 10
 display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
 unix_and_colon: db "unix:", 0
 unix_and_colon_len: equ $ - unix_and_colon - 1
+unix_and_slash: db "unix/", 0
+unix_and_slash_len: equ $ - unix_and_colon - 1
 x11_path_unix_base: db "/tmp/.X11-unix/X", 0
-zero_ascii_string: db '0',0
+x11_test: db "unix:/ok/ok", 0
 ;alignb 2
 ;sockaddr_unstruc:
 ;    istruc sockaddr_un
@@ -588,4 +616,7 @@ zero_ascii_string: db '0',0
 ; Misc constants -----------------------------------------
 ARGC_MAX_CUSTOM: equ 2000000
 UINT64_MAX: equ 0xFFFFFFFFFFFFFFFF
+UNIX_CONNECTION: equ 0
+TCP_CONNECTION: equ 1
+ULLONG_MAX_LEN: equ 10
 

@@ -6,8 +6,9 @@
 
 ; open()
 %define SYS_OPEN 2 ; const char *filename int flags umode_t mode
-%define SYS_O_RDONLY 0
-%define SYS_SYS_READ 0
+%define O_RDONLY 0
+
+%define SYS_READ 0
 
 %define SYS_CLOSE 3 ; unsigned int fd
 %define SYS_STAT 4 ; const char *filename struct __old_kernel_stat *statbuf
@@ -50,8 +51,8 @@
 
 ; socket()
 %define SYS_SOCKET 41 ; int int int
-%define SYS_AF_UNIX 1
-%define SYS_SOCK_STREAM 1
+%define AF_UNIX 1
+%define SOCK_STREAM 1
 
 %define SYS_CONNECT 42 ; int struct sockaddr * int
 %define SYS_ACCEPT 43 ; int struct sockaddr * int *
@@ -359,4 +360,10 @@
 %define SYS_PKEY_FREE 331 ; int pkey
 %define SYS_STATX 332 ; int dfd const char *path unsigned flags unsigned mask struct statx *buffer
 
+; Error codes
+%define ENOENT -2
+%define ENOTDIR -20
+
+
 %endif
+
