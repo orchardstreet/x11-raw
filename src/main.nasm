@@ -1,6 +1,6 @@
-; TODO abstract sockets start with @ not 0 !!!!!!!!!!!!!!!!!!!!! FIX TODO
-; TODO if no screen speified, screen number is 0
-; TODO align beginnnig of structures as largest elmement, and add buffer at end to align end at size of largest element
+; TODO don't alter envp, instead just save lengths for all x11 vars from DISPLAY, most already done!
+; TODO don't use abstract sockets
+; TODO align beginning of structures as largest elmement, and add buffer at end to align end at size of largest element
 ; Debugging tips:
 ; ctrl+l to compile and debug, ctrl+b up or down to move btw debugger and here
 ; x/5xb $reg - get memory referenced by register
@@ -18,31 +18,23 @@ BITS 64
 global _start
 
 %include "src/syscalls-linux.mac"
+%include "src/stdlib.inc"
 
 section .text
 
 _start: ; Start of program----------------------------------------------------
 
-    nop ; For debugger
-    nop
-
-    ; Get number of program arguments (argc)
-    mov rax, qword [rsp]
-    cmp rax, 0
+    ; Must be at beginning of program or end of nops
+    mov rdi, rsp
+    call init_stdlib
+    cmp rax, -1
     je exit.failure
-    cmp rax, ARGC_MAX_CUSTOM
-    ja exit.failure
-    mov qword [argc], rax
 
-    ; Get array of environment variable strings (envp)
-    lea rax, qword [rsp + rax * 8 + 16]
-    cmp qword [rax], 0 ; Check if any envp string actually exist
+    ; Check envp is not null and argc is non-0
+    cmp qword[envp], 0 ; Check if any envp string actually exist
     je exit.failure ; If none exist, exit because we need a couple
-    mov qword [envp], rax
-
-    ; Get array of program start arg strings (argv)
-    lea rcx, qword [rsp + 8]
-    mov qword [argv], rcx
+    cmp qword[argc], 0
+    je exit.failure ; If argc is 0, exit as failure
 
     ; Get value of "DISPLAY" environment variable name, if any
     mov rdi, display_env_name ; Pointer to "DISPLAY"
@@ -50,7 +42,8 @@ _start: ; Start of program----------------------------------------------------
     call getenv
     cmp rax, 0 ; If getenv found no DISPLAY value, exit program
     je exit.failure
-    mov [display_env_value], rax
+    cmp byte [rax], 0 ; If getenv DISPLAY value is empty, exit program
+    je exit.failure
 
     ; Validate value of "DISPLAY" environment variable
     mov rdi, rax
@@ -97,45 +90,6 @@ _start: ; Start of program----------------------------------------------------
     jl exit.failure_custom
     mov dword[xauth_file_fd], edi
 
-    ; UNIX socket for x11
-    mov rax, SYS_SOCKET
-    mov rdi, AF_UNIX
-    mov rsi, SOCK_STREAM
-    or rsi, O_CLOEXEC
-    mov rdx, 0
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    mov dword[x11_unix_socket], eax
-
-    ; Connect to the abstract x11 UNIX socket in /tmp/.X11-unix
-   ; mov rdi, rax
-   ; mov rax, SYS_CONNECT
-   ; mov rsi, sockaddr_un_struc
-   ; lea rdx, [2 + sun_path_end_offset]
-   ; movzx r11, byte[display_number_digits]
-   ; add rdx, r11
-   ; syscall
-   ; cmp rax, 0
-   ; jl exit.failure_custom
-
-    ; Change x11_unix_socket to non-blocking
-    mov rax, SYS_FCNTL
-    mov edi, dword[x11_unix_socket]
-    mov rsi, F_GETFL
-    mov rdx, 0
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    mov rdx, rax
-    or rdx, O_NONBLOCK
-    mov rax, SYS_FCNTL
-    ;mov edi, dword[x11_unix_socket]
-    mov rsi, F_SETFL
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    ; TODO maybe, set FD CLOEXEC on unix socket as well
 
     ; Get data from xauthority (xauth) file
     ; Get family from xauth file
@@ -190,15 +144,15 @@ get_properties_from_display_env: ; Subroutine ----------------------------------
 ; requesting.
 ;
 ; Description: Validates DISPLAY env value, else exists as failure. 
-; `x11_display number`, `x11_screen_number`, and `x11_protocol` all default to 
-; ascii string 0 but may be changed in this function
-; `x11_unix_socket_path` is set to either `unix_base` or a custom path from 
-; DISPLAY env
-
-; Display number and screen number are implicitly set to 0, unless changed
+; `x11_display number`, `x11_screen_number`, `x11_domain` and `x11_protocol` 
+; pointers all default to null but may be changed in this function
+; `x11_unix_socket_path` is set `unix_base` at start of function, but may
+; change 
 
 mov r8, rdi
+; Defaults
 mov rax, UNIX_CONNECTION
+mov qword[x11_unix_socket_path], x11_path_unix_base 
 
 ; Check for unix path specified
 ; Path structure for unix path specified is as follows:
@@ -237,18 +191,19 @@ add rdi, unix_and_colon_len ; Skip past 'unix:'
         call strchr
         cmp rax, 0
         je exit.failure
-        mov byte[rax], 0
+        mov byte[rax], 0 ; 0 out dot ('.')
 
-        ; Is there a valid screen number here?
+        ; Is there a valid screen number after dot ('.')?
         inc rax
         mov qword[x11_screen_number], rax ; Save in case it is
         mov rdi, rax
+        push rdi
         call validate_display_or_screen_number
         cmp rax, -1
         je exit.failure
         ; Yes, screen number is valid! :)
         ; Is number null terminated?, if not exit
-        mov rdi, r8
+        pop rdi
         add rdi, rax
         cmp byte[rdi], 0
         jne exit.failure 
@@ -265,7 +220,8 @@ add rdi, unix_and_colon_len ; Skip past 'unix:'
     .path_found:
     mov qword[x11_unix_socket_path], rdi 
     mov rax, UNIX_CONNECTION
-    ; screen and display are implicitly set to 0, else screen set before
+    mov qword[x11_display_number], zero_string
+    ; display number set to 0, screen is NULL
     jmp .end
 
 
@@ -273,12 +229,17 @@ add rdi, unix_and_colon_len ; Skip past 'unix:'
 ; Structure for unix path not specified is as follows:
 ; [protocol /][domain]:disp_number[.screen]
 ; Check for slash (text before slash is protocol), if text before slash 
-; is reads unix, ignore,
-; else 0 out slash and  save the protocol, skip past slash and 
-; check for domain, if a domain exists, and is unix, ignore, else
-; save domain. Skip past the colon, which *must* exist, and then
-; save disp_number, and then save sceen number.
-; If protocol and domain were not set, then move TCP_CONNECTION to rax at end
+; reads unix, ignore,
+; else 0 out slash and  save the protocol, skip past slash.
+;
+; Then check for ':', which must exist.
+; Then check for domain, "unix" is in domain field, ignore, else
+; 0 out ':' and save domain. Skip past the colon, and then check for valid 
+; display number, if not valid then exit. Then check for '.' after disp_num, if it exists
+; 0 it out, and check past it for valid screen number, if not valid, exit
+; Then check for null character at end of string and if doesn't exist, exit
+; If domain doesn't exist, then is a UNIX connection, else a TCP connection
+; If protocol is set but not domain, exit as error
 mov r9, r8 ; to browse path with
 mov rdi, r8
 mov rsi, '/'
@@ -297,47 +258,72 @@ rep cmpsb
 jz .get_domain ; If protocol is 'unix/', ignore
 mov qword[x11_protocol], r8 ; Save protocol
 
-je .get_domain ; we are at either start of path or one past slash
+.get_domain: ; we are at either start of env value or one past slash
 mov rdi, r9
 mov rsi, ':'
 call strchr
 cmp rax, 0
 je exit.failure
+cmp rax, r9
+je .get_display ; no domain, skip and get display
+; There is something in domain field, check if it reads "unix"
+mov rdi, r9
+mov rsi, unix
+mov rcx, unix_len
+cld
+rep cmpsb
+jz .get_display ; If domain reads "unix", ignore, don't set domain
+; There is a domain 0 out ':'
 mov byte[rax], 0
-;TODO finish
-;cmp
+mov qword[x11_domain], r9 ; A domain exists, save it!
 
-.get_domain:
+.get_display:
+inc rax ; Move past ':' and get display number, if none exists, exit
+mov rdi, rax
+push rdi
+call validate_display_or_screen_number
+cmp rax, -1
+je exit.failure ; not a valid display number
+pop rdi
+mov qword[x11_display_number], rdi
+add rdi, rax ; move past display number
 
-.no_protocol:
-
-mov qword[x11_unix_socket_path], x11_path_unix_base 
-
-.end:
-ret
-
-
-
-
-strchr: ; Subroutine ----------------------------------------------------
-; IN: rdi = the string to scan, rsi = the character to scan for
-; OUT: rax = The address of the character if found, or 0 if not found
-; Scans the input string for a specified character up until a null character is
-; found
-xor rax, rax
-.scan_loop:
-cmp byte[rdi], 0
-je .end
-cmp byte[rdi], sil
-je .found
+; Screen number
+cmp byte[rdi], '.'
+jne .check_for_null_char
+mov byte[rdi], 0 ; 0 out screen number for domain
 inc rdi
-jmp .scan_loop
+; Validate screen number
+push rdi
+call validate_display_or_screen_number
+cmp rax, -1
+je exit.failure
+pop rdi
+mov qword[x11_screen_number], rdi
+add rdi, rax
 
-.found:
-mov rax, rdi 
+.check_for_null_char:
+cmp byte[rdi], 0
+jne exit.failure ; DISPLAY env doesn't end properly after display or
+                 ; screen number, exit
+
+
+; If domain is not set, continue as unix connection
+cmp qword[x11_domain], 0
+je .is_unix_connection
+; else is TCP connection
+mov rax, TCP_CONNECTION
+jmp .end
+
+.is_unix_connection:
+mov rax, UNIX_CONNECTION
+; If protocol is set, but not domain (ie is UNIX connectino), exit as misconfigured
+cmp qword[x11_protocol], 0
+jne exit.failure
 
 .end:
 ret
+
 
 validate_display_or_screen_number: ; Subroutine --------------------------------
 ; IN: rdi = string to validate as proper display or screen number
@@ -384,59 +370,6 @@ validate_display_or_screen_number: ; Subroutine --------------------------------
         .valid:
         ret
 
-getenv: ; Subroutine ----------------------------------------------------
-; getenv -- Get an environment variable value
-;
-; Description: Return the address of an environment variable value string 
-; in envp given a corresponding environment variable name passed to the ; subroutine
-;
-; envp array looks like this ["env_name=env_value","env_name=env_value", ...]
-; e.g. ["DISPLAY=:0","XAUTHORITY=~/.xauthority", ...]
-;
-; IN: rdi = Env name, rsi = Env name length excluding null character	
-; OUT: rax = Address of environment variable value string on success
-; and 0 on failure
-
-    cmp rsi, 0
-    je .env_name_not_found
-
-    mov r8, rdi ; Store first arg in r8 because cmps overwrites rdi
-    mov r9, rsi ; Stores second arg in r9 because cmps overwrite rsi
-    mov rdx, qword [envp] ; Put array of env strings in rdx
-
-    ; LOOP: Iterate through envp string array to find a matching env name
-    .env_iter_loop:
-
-        mov rsi, qword [rdx] ; Put latest env string in second arg to cmps
-        cmp rsi, 0 ; Check if end of envp string array
-        je .env_name_not_found
-
-        ; Check if passed env name string in r8 matches envp element
-        ; in rdx with a 'repe cmps' based strncmp_custom
-        mov rcx, r9 ; Put length of env string in cmps counter
-        mov rdi, r8 ; Put passed env name string in first arg to cmps
-        cld ;Set DF in EFLAGS to 0 so repe cmps iterates forward
-        repe cmpsb 
-
-        jnz .string_not_match 
-        cmp byte [rsi], '=' ; String matched, check for equal sign
-        je .env_name_found  ; Equal sign found
-
-        .string_not_match:
-        ; Iterate env string address array pointer
-        add rdx, 8
-        jmp .env_iter_loop ; Keep looping until match or end of array
-
-    .env_name_found:
-        inc rsi ;move rsi past '='
-        mov rax, rsi
-        ; Success!, rax now contains the env value for the 
-        ; passed env label
-        ret
-    .env_name_not_found:
-        mov rax, 0 ; Failure, return value of 0
-
-        ret
 
 read_be_short: ; Subroutine-------------------------------------------------------------------
 ; read_be_short - Read a big endian number from a file using a file descriptor into memory
@@ -477,84 +410,7 @@ read_counted_xauth_string: ;Subroutine -----------------------------------------
     .empty:
     ret
 
-strtoull_custom: ; Subroutine------------------------------------------------------------------
-; strtoull_custom - Converts string at address in RDI to an unsigned 64-bit number.
-;
-; Description: A double pointer passed via RSI to the string passed via RDI is used to return 
-; the address of the first non-ascii-number byte to the callee. If no conversion occurred, the 
-; address after a single dereference of the double pointer is the same address as 
-; the start of the string originally passed via RDI. Returns UINT64_MAX if an overflow occurs.
-;
-; IN: RDI = pointer to string to convert, RSI = double pointer to end of converted string
-; OUT: RAX = converted unsigned long long (64-bit) number, or UINT64_MAX if overflow
-; 
-; Notes: String passed through RDI should be null character terminated.
-; Remember to push any non-volatile registers if used.  This is a simple leaf function 
-; probably so no locals or stack nonsense needed.
-
-    xor rax, rax ;holds result
-    mov r8, 10 ;what to divide result by each iteration (10)
-
-    ; LOOP: Iterate rdi until byte[rdi] is not an ascii number
-    ; and convert as we go
-    .strtoull_convert_loop:
-        movzx rcx, byte[rdi]
-        cmp rcx, '0' ; Are we an ascii number?
-        jl .end_func
-        cmp rcx, '9'
-        ja .end_func ; If so, end
-        ; Add each ascii number, rax = rax * 10 + (byte[rdi] & 0x0f)
-        mul r8
-        jo .overflow
-        and rcx, 0x0F ; Magic, convert ascii number to number
-        add rax, rcx
-        jc .overflow
-        inc rdi
-        jmp .strtoull_convert_loop
-
-    .overflow:
-        mov rax, UINT64_MAX
-        .overflow_loop:
-        inc rdi
-        movzx rcx, byte[rdi]
-        cmp rcx, '0' ;Are we an ascii number?
-        jl .end_func
-        cmp rcx, '9'
-        ja .end_func
-        jmp .overflow_loop
-
-    .end_func:
-        mov [rsi], rdi
-        ret
-
 ; Structures ----------------------------------------------------------
-struc stat
-    .st_dev resq 1
-    .st_ino resq 1
-    .st_nlink resq 1
-    .st_mode resd 1
-    .st_uid resd 1
-    .st_gid resd 1
-    .__pad0 resd 1
-    .st_rdev resq 1
-    .st_size resq 1
-    .st_blksize resq 1
-    .st_blocks resq 1
-    .st_atime_sec resq 1
-    .st_atime_nsec resq 1
-    .st_mtime_sec resq 1
-    .st_mtime_nsec resq 1
-    .st_ctime_sec resq 1
-    .st_ctime_nsec resq 1
-    .__unused resb 3
-    alignb 8
-endstruc
-
-struc sockaddr_un
-    .sun_family: resw 1
-    .sun_path: resb 108
-    alignb 2
-endstruc
 
 struc xauth
     .family: resw 1
@@ -570,16 +426,12 @@ struc xauth
 endstruc
 
 section .bss ; Memory allocated on start------------------------------------
-argc: resq 1
-argv: resq 1
-envp: resq 1
 endptr: resq 1
-display_env_value: resq 1
 x11_display_number: resq 1
 x11_screen_number: resq 1
 x11_unix_socket_path: resq 1
 x11_protocol: resq 1
-x11_host: resq 1
+x11_domain: resq 1
 xauth_file_fd: resd 1
 ; TODO move these pointers to .data with initialization of zero_ascii_string
 ; and remove the initializers
@@ -596,16 +448,18 @@ stat_struc: resb stat_size
 
 
 section .data ; Data on disk-------------------------------------------------
+zero_string: db "0", 0
 display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
+unix: db "unix", 0
+unix_len: equ $ - unix - 1
 unix_and_colon: db "unix:", 0
 unix_and_colon_len: equ $ - unix_and_colon - 1
 unix_and_slash: db "unix/", 0
 unix_and_slash_len: equ $ - unix_and_colon - 1
 x11_path_unix_base: db "/tmp/.X11-unix/X", 0
-x11_test: db "unix:/ok/ok", 0
 ;alignb 2
 ;sockaddr_unstruc:
 ;    istruc sockaddr_un
@@ -614,9 +468,47 @@ x11_test: db "unix:/ok/ok", 0
 ;    iend
 
 ; Misc constants -----------------------------------------
-ARGC_MAX_CUSTOM: equ 2000000
-UINT64_MAX: equ 0xFFFFFFFFFFFFFFFF
 UNIX_CONNECTION: equ 0
 TCP_CONNECTION: equ 1
 ULLONG_MAX_LEN: equ 10
 
+connect_via_unix: ; Subroutine ----------------------------
+; if x11_unix_socket_path == x11_path_unix_base
+; construct new path and have x11_unix_socket_path point to it
+    ; UNIX socket for x11
+    mov rax, SYS_SOCKET
+    mov rdi, AF_UNIX
+    mov rsi, SOCK_STREAM
+    or rsi, O_CLOEXEC
+    mov rdx, 0
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    mov dword[x11_unix_socket], eax
+
+    ; Connect to the socket
+    mov rdi, rax
+    mov rax, SYS_CONNECT
+    mov rsi, sockaddr_un_struc
+    lea rdx, sockaddr_un_size
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+
+    ; Change x11_unix_socket to non-blocking
+    mov rax, SYS_FCNTL
+    mov edi, dword[x11_unix_socket]
+    mov rsi, F_GETFL
+    mov rdx, 0
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    mov rdx, rax
+    or rdx, O_NONBLOCK
+    mov rax, SYS_FCNTL
+    ;mov edi, dword[x11_unix_socket]
+    mov rsi, F_SETFL
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    ; TODO maybe, set FD CLOEXEC on unix socket as well
