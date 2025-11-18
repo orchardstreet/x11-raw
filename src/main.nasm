@@ -153,6 +153,8 @@ mov r8, rdi
 ; Defaults
 mov rax, UNIX_CONNECTION
 mov qword[x11_unix_socket_path], x11_path_unix_base 
+mov r10, PROTOCOL_NOT_SET
+mov r12, DOMAIN_NOT_SET
 
 ; Check for unix path specified
 ; Path structure for unix path specified is as follows:
@@ -245,7 +247,7 @@ mov rdi, r8
 mov rsi, '/'
 call strchr
 cmp rax, 0
-je .get_domain 
+je .get_domain  ; protocol not set
 mov byte[rax], 0 ; 0 out slash
 inc rax ; move past slash
 mov r9, rax ; save position past slash
@@ -255,7 +257,12 @@ mov rsi, unix_and_slash
 mov rcx, unix_and_slash_len
 cld
 rep cmpsb
-jz .get_domain ; If protocol is 'unix/', ignore
+jnz .protocol_not_unix; 
+mov r10, PROTOCOL_IS_UNIX  ; If protocol is unix, save as such in r10
+jmp .save_protocol
+.protocol_not_unix:
+mov r10, PROTOCOL_IS_TCP  ; If protocol is not unix, save as such in r10
+.save_protocol:
 mov qword[x11_protocol], r8 ; Save protocol
 
 .get_domain: ; we are at either start of env value or one past slash
@@ -272,8 +279,22 @@ mov rsi, unix
 mov rcx, unix_len
 cld
 rep cmpsb
-jz .get_display ; If domain reads "unix", ignore, don't set domain
-; There is a domain 0 out ':'
+jnz .domain_not_unix 
+mov r12, DOMAIN_IS_UNIX
+jmp .save_domain
+.domain_not_unix:
+mov rdi, r9
+mov rsi, localhost
+mov rcx, localhost_len
+cld
+rep cmpsb
+jnz .domain_not_unix_or_localhost ; Domain is not unix or localhost
+; Domain is localhost
+mov r12, DOMAIN_IS_LOCALHOST
+jmp .save_domain
+.domain_not_unix_or_localhost:
+mov r12, DOMAIN_NOT_UNIX_OR_LOCALHOST
+.save_domain:
 mov byte[rax], 0
 mov qword[x11_domain], r9 ; A domain exists, save it!
 
@@ -308,18 +329,44 @@ jne exit.failure ; DISPLAY env doesn't end properly after display or
                  ; screen number, exit
 
 
-; If domain is not set, continue as unix connection
-cmp qword[x11_domain], 0
-je .is_unix_connection
-; else is TCP connection
-mov rax, TCP_CONNECTION
-jmp .end
+; Misconfigurations
+; If protocol is set and domain is not set, exit
+cmp r10, PROTOCOL_NOT_SET
+je .end_first_misconfig
+cmp r12, DOMAIN_NOT_SET
+je exit.failure
+.end_first_misconfig:
+; If protocol is unix, and domain is not unix or localhost, exit
+cmp r10, PROTOCOL_IS_UNIX
+je .second_misconig
+jmp .end_second_misconfig
+.second_misconfig:
+cmp r12, DOMAIN_NOT_UNIX_OR_LOCALHOST
+je exit.failure
+.end_second_misconfig:
+; If protocol is tcp, and domain is unix, exit
+cmp r10, PROTOCOL_IS_TCP
+je .third_misconfig
+jmp .end_third_misconfig
+.third_misconfig:
+cmp r12, DOMAIN_IS_UNIX
+je exit_failure
+.end_third_misconfig:
+
+; If DOMAIN_NOT_LOCALHOST_OR_UNIX or PROTOCOL_IS_TCP
+; then its a tcp connection, else unix connection
+cmp r12, DOMAIN_NOT_LOCALHOST_OR_UNIX
+je .is_tcp_connection
+cmp r10, PROTOCOL_IS_TCP
+jne .is_tcp_connection
 
 .is_unix_connection:
 mov rax, UNIX_CONNECTION
-; If protocol is set, but not domain (ie is UNIX connectino), exit as misconfigured
-cmp qword[x11_protocol], 0
-jne exit.failure
+jmp .end
+
+; else is TCP connection
+.is_tcp_connection:
+mov rax, TCP_CONNECTION
 
 .end:
 ret
@@ -410,6 +457,47 @@ read_counted_xauth_string: ;Subroutine -----------------------------------------
     .empty:
     ret
 
+connect_via_unix: ; Subroutine ----------------------------
+; if x11_unix_socket_path == x11_path_unix_base
+; construct new path and have x11_unix_socket_path point to it
+    ; UNIX socket for x11
+    mov rax, SYS_SOCKET
+    mov rdi, AF_UNIX
+    mov rsi, SOCK_STREAM
+    or rsi, O_CLOEXEC
+    mov rdx, 0
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    mov dword[x11_unix_socket], eax
+
+    ; Connect to the socket
+    mov rdi, rax
+    mov rax, SYS_CONNECT
+    mov rsi, sockaddr_un_struc
+    lea rdx, sockaddr_un_size
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+
+    ; Change x11_unix_socket to non-blocking
+    mov rax, SYS_FCNTL
+    mov edi, dword[x11_unix_socket]
+    mov rsi, F_GETFL
+    mov rdx, 0
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    mov rdx, rax
+    or rdx, O_NONBLOCK
+    mov rax, SYS_FCNTL
+    ;mov edi, dword[x11_unix_socket]
+    mov rsi, F_SETFL
+    syscall
+    cmp rax, 0
+    jl exit.failure_custom
+    ; TODO maybe, set FD CLOEXEC on unix socket as well
+
 ; Structures ----------------------------------------------------------
 
 struc xauth
@@ -471,44 +559,10 @@ x11_path_unix_base: db "/tmp/.X11-unix/X", 0
 UNIX_CONNECTION: equ 0
 TCP_CONNECTION: equ 1
 ULLONG_MAX_LEN: equ 10
-
-connect_via_unix: ; Subroutine ----------------------------
-; if x11_unix_socket_path == x11_path_unix_base
-; construct new path and have x11_unix_socket_path point to it
-    ; UNIX socket for x11
-    mov rax, SYS_SOCKET
-    mov rdi, AF_UNIX
-    mov rsi, SOCK_STREAM
-    or rsi, O_CLOEXEC
-    mov rdx, 0
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    mov dword[x11_unix_socket], eax
-
-    ; Connect to the socket
-    mov rdi, rax
-    mov rax, SYS_CONNECT
-    mov rsi, sockaddr_un_struc
-    lea rdx, sockaddr_un_size
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-
-    ; Change x11_unix_socket to non-blocking
-    mov rax, SYS_FCNTL
-    mov edi, dword[x11_unix_socket]
-    mov rsi, F_GETFL
-    mov rdx, 0
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    mov rdx, rax
-    or rdx, O_NONBLOCK
-    mov rax, SYS_FCNTL
-    ;mov edi, dword[x11_unix_socket]
-    mov rsi, F_SETFL
-    syscall
-    cmp rax, 0
-    jl exit.failure_custom
-    ; TODO maybe, set FD CLOEXEC on unix socket as well
+PROTOCOL_NOT_SET: equ 0
+PROTOCOL_IS_UNIX: equ 1
+PROTOCOL_IS_TCP: equ 2
+DOMAIN_NOT_SET: equ 0
+DOMAIN_IS_UNIX: equ 1
+DOMAIN_IS_LOCALHOST: equ 2
+DOMAIN_IS_NOT_UNIX_OR_LOCALHOST: equ 3
