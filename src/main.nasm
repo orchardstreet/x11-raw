@@ -254,8 +254,8 @@ inc rax ; move past slash
 mov r9, rax ; save position past slash
 
 mov rdi, r8
-mov rsi, unix_and_slash
-mov rcx, unix_and_slash_len
+mov rsi, unix
+mov rcx, unix_len
 cld
 rep cmpsb
 jnz .protocol_not_unix; 
@@ -550,8 +550,6 @@ unix: db "unix", 0
 unix_len: equ $ - unix - 1
 unix_and_colon: db "unix:", 0
 unix_and_colon_len: equ $ - unix_and_colon - 1
-unix_and_slash: db "unix/", 0
-unix_and_slash_len: equ $ - unix_and_colon - 1
 x11_path_unix_base: db "/tmp/.X11-unix/X", 0
 ;alignb 2
 ;sockaddr_unstruc:
