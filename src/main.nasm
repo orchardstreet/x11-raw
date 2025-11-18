@@ -148,12 +148,13 @@ get_properties_from_display_env: ; Subroutine ----------------------------------
 ; pointers all default to null but may be changed in this function
 ; `x11_unix_socket_path` is set `unix_base` at start of function, but may
 ; change 
-
+push r12
+push r13
 mov r8, rdi
 ; Defaults
 mov rax, UNIX_CONNECTION
 mov qword[x11_unix_socket_path], x11_path_unix_base 
-mov r10, PROTOCOL_NOT_SET
+mov r13, PROTOCOL_NOT_SET
 mov r12, DOMAIN_NOT_SET
 
 ; Check for unix path specified
@@ -258,10 +259,10 @@ mov rcx, unix_and_slash_len
 cld
 rep cmpsb
 jnz .protocol_not_unix; 
-mov r10, PROTOCOL_IS_UNIX  ; If protocol is unix, save as such in r10
+mov r13, PROTOCOL_IS_UNIX  ; If protocol is unix, save as such in r13
 jmp .save_protocol
 .protocol_not_unix:
-mov r10, PROTOCOL_IS_TCP  ; If protocol is not unix, save as such in r10
+mov r13, PROTOCOL_IS_TCP  ; If protocol is not unix, save as such in r13
 .save_protocol:
 mov qword[x11_protocol], r8 ; Save protocol
 
@@ -293,7 +294,7 @@ jnz .domain_not_unix_or_localhost ; Domain is not unix or localhost
 mov r12, DOMAIN_IS_LOCALHOST
 jmp .save_domain
 .domain_not_unix_or_localhost:
-mov r12, DOMAIN_NOT_UNIX_OR_LOCALHOST
+mov r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
 .save_domain:
 mov byte[rax], 0
 mov qword[x11_domain], r9 ; A domain exists, save it!
@@ -331,34 +332,34 @@ jne exit.failure ; DISPLAY env doesn't end properly after display or
 
 ; Misconfigurations
 ; If protocol is set and domain is not set, exit
-cmp r10, PROTOCOL_NOT_SET
+cmp r13, PROTOCOL_NOT_SET
 je .end_first_misconfig
 cmp r12, DOMAIN_NOT_SET
 je exit.failure
 .end_first_misconfig:
 ; If protocol is unix, and domain is not unix or localhost, exit
-cmp r10, PROTOCOL_IS_UNIX
-je .second_misconig
+cmp r13, PROTOCOL_IS_UNIX
+je .second_misconfig
 jmp .end_second_misconfig
 .second_misconfig:
-cmp r12, DOMAIN_NOT_UNIX_OR_LOCALHOST
+cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
 je exit.failure
 .end_second_misconfig:
 ; If protocol is tcp, and domain is unix, exit
-cmp r10, PROTOCOL_IS_TCP
+cmp r13, PROTOCOL_IS_TCP
 je .third_misconfig
 jmp .end_third_misconfig
 .third_misconfig:
 cmp r12, DOMAIN_IS_UNIX
-je exit_failure
+je exit.failure
 .end_third_misconfig:
 
 ; If DOMAIN_NOT_LOCALHOST_OR_UNIX or PROTOCOL_IS_TCP
 ; then its a tcp connection, else unix connection
-cmp r12, DOMAIN_NOT_LOCALHOST_OR_UNIX
+cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
 je .is_tcp_connection
-cmp r10, PROTOCOL_IS_TCP
-jne .is_tcp_connection
+cmp r13, PROTOCOL_IS_TCP
+je .is_tcp_connection
 
 .is_unix_connection:
 mov rax, UNIX_CONNECTION
@@ -369,6 +370,8 @@ jmp .end
 mov rax, TCP_CONNECTION
 
 .end:
+pop r12
+pop r13
 ret
 
 
@@ -541,6 +544,8 @@ display_env_name: db "DISPLAY",0
 display_env_name_len: equ $ - display_env_name - 1
 xauthority_env_name: db "XAUTHORITY",0
 XAUTHORITY_ENV_NAME_LEN: equ $ - xauthority_env_name - 1
+localhost: db "localhost", 0
+localhost_len: equ $ - localhost - 1
 unix: db "unix", 0
 unix_len: equ $ - unix - 1
 unix_and_colon: db "unix:", 0
