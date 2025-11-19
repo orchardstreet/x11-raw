@@ -1,3 +1,4 @@
+; TODO treat localhost as TCP hint
 ; TODO don't alter envp, instead just save lengths for all x11 vars from DISPLAY, most already done!
 ; TODO don't use abstract sockets
 ; TODO align beginning of structures as largest elmement, and add buffer at end to align end at size of largest element
@@ -17,8 +18,7 @@
 BITS 64
 global _start
 
-%include "src/syscalls-linux.mac"
-%include "src/stdlib.inc"
+%include "src/stdlib/stdlib.inc"
 
 section .text
 

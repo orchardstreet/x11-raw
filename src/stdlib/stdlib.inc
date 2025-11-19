@@ -1,3 +1,10 @@
+%ifndef STDLIB_INCLUDE
+%define STDLIB_INCLUDE
+
+%include "src/stdlib/syscalls-linux.mac"
+
+; TODO Return no value exists for key given to getenv with '=' in it
+; illegal key, prevents reading past key on user supplied keys
 section .text
 
 init_stdlib: ; Subroutine ---------------------------------
@@ -28,7 +35,7 @@ init_stdlib: ; Subroutine ---------------------------------
     .end:
     ret
 
-strlen: ; Subroutine --------------------------------------
+strlen_fast_dirty: ; Subroutine --------------------------------------
 ; IN: rcx, string to count
 ; OUT; rax, address of string, or 0 if not found
     push rbx ; ebx must be saved
@@ -237,4 +244,6 @@ envp: resq 1
 ; Misc constants -----------------------------------------
 ARGC_MAX_CUSTOM: equ 2000000
 UINT64_MAX: equ 0xFFFFFFFFFFFFFFFF
+
+%endif
 
