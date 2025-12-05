@@ -7,7 +7,7 @@
 %define SYS_OPEN 2 ; const char *filename int flags umode_t mode
 %define O_RDONLY 0
 
-%define SYS_READ 0
+%define SYS_READ 0 ; int fd, void buf, size_t count
 
 %define SYS_CLOSE 3 ; unsigned int fd
 %define SYS_STAT 4 ; const char *filename struct __old_kernel_stat *statbuf
