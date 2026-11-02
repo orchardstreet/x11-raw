@@ -148,230 +148,228 @@ get_properties_from_display_env: ; Subroutine ----------------------------------
 ; pointers all default to null but may be changed in this function
 ; `x11_unix_socket_path` is set `unix_base` at start of function, but may
 ; change 
-push r12
-push r13
-mov r8, rdi
-; Defaults
-mov rax, UNIX_CONNECTION
-mov qword[x11_unix_socket_path], x11_path_unix_base 
-mov r13, PROTOCOL_NOT_SET
-mov r12, DOMAIN_NOT_SET
+		push r12
+		push r13
+		mov r8, rdi
+		; Defaults
+		mov rax, UNIX_CONNECTION
+		mov qword[x11_unix_socket_path], x11_path_unix_base 
+		mov r13, PROTOCOL_NOT_SET
+		mov r12, DOMAIN_NOT_SET
 
-; Check for unix path specified
-; Path structure for unix path specified is as follows:
-; [unix:]/path[.screen]
-cmp byte[rdi], '/'
-je .unix_path_specified
-mov rsi, unix_and_colon
-mov rcx, unix_and_colon_len
-cld
-rep cmpsb
-jnz .unix_path_not_specified ; If does not start with '/' or 'unix:', xlib treats 
-                             ; this as unix path not specified, else specified
-add rdi, unix_and_colon_len ; Skip past 'unix:'
+		; Check for unix path specified
+		; Path structure for unix path specified is as follows:
+		; [unix:]/path[.screen]
+		cmp byte[rdi], '/'
+		je .unix_path_specified
+		mov rsi, unix_and_colon
+		mov rcx, unix_and_colon_len
+		cld
+		rep cmpsb
+		jnz .unix_path_not_specified ; If does not start with '/' or 'unix:', xlib treats 
+									 ; this as unix path not specified, else specified
+		add rdi, unix_and_colon_len ; Skip past 'unix:'
 
-.unix_path_specified:
-    ; stat the path ; TODO stat path size limit??
-    mov rax, SYS_STAT
-    mov rsi, stat_struc
-    syscall
-    cmp rax, 0
-    je .path_found
-    ; Path was not found, if error other than file/dir does not exist, exit
-    ; as failure.
-    ; Otherwise 0 out the dot in path in case it was specifying a screen number 
-    ; and stat the path again to see if the path is found, if not found yet again
-    ; then exit as failure
-    cmp rax, ENOENT
-    je .file_not_found
-    cmp rax, ENOTDIR
-    je .file_not_found
-    jmp exit.failure_custom ; Stat failed for reason other than file/dir not found
-                            ; exit as failure
-    .file_not_found:
-        ; Search for dot, 0 it and stat again
-        mov rsi, '.'
-        call strchr
-        cmp rax, 0
-        je exit.failure
-        mov byte[rax], 0 ; 0 out dot ('.')
+		.unix_path_specified:
+			; stat the path ; TODO stat path size limit??
+			mov rax, SYS_STAT
+			mov rsi, stat_struc
+			syscall
+			cmp rax, 0
+			je .path_found
+			; Path was not found, if error other than file/dir does not exist, exit
+			; as failure.
+			; Otherwise 0 out the dot in path in case it was specifying a screen number 
+			; and stat the path again to see if the path is found, if not found yet again
+			; then exit as failure
+			cmp rax, ENOENT
+			je .file_not_found
+			cmp rax, ENOTDIR
+			je .file_not_found
+			jmp exit.failure_custom ; Stat failed for reason other than file/dir not found
+									; exit as failure
+			.file_not_found:
+				; Search for dot, 0 it and stat again
+				mov rsi, '.'
+				call strchr
+				cmp rax, 0
+				je exit.failure
+				mov byte[rax], 0 ; 0 out dot ('.')
 
-        ; Is there a valid screen number after dot ('.')?
-        inc rax
-        mov qword[x11_screen_number], rax ; Save in case it is
-        mov rdi, rax
-        push rdi
-        call validate_display_or_screen_number
-        cmp rax, -1
-        je exit.failure
-        ; Yes, screen number is valid! :)
-        ; Is number null terminated?, if not exit
-        pop rdi
-        add rdi, rax
-        cmp byte[rdi], 0
-        jne exit.failure 
-        ; Yes, path ends when it should, ie number is null terminated
+				; Is there a valid screen number after dot ('.')?
+				inc rax
+				mov qword[x11_screen_number], rax ; Save in case it is
+				mov rdi, rax
+				push rdi
+				call validate_display_or_screen_number
+				cmp rax, -1
+				je exit.failure
+				; Yes, screen number is valid! :)
+				; Is number null terminated?, if not exit
+				pop rdi
+				add rdi, rax
+				cmp byte[rdi], 0
+				jne exit.failure 
+				; Yes, path ends when it should, ie number is null terminated
 
-        mov rdi, r8 ; now we are trying to stat again what is at rdi
-        mov rax, SYS_STAT
-        mov rsi, stat_struc
-        syscall
-        cmp rax, 0
-        jne exit.failure_custom
-        ; Path was found! :)
+				mov rdi, r8 ; now we are trying to stat again what is at rdi
+				mov rax, SYS_STAT
+				mov rsi, stat_struc
+				syscall
+				cmp rax, 0
+				jne exit.failure_custom
+				; Path was found! :)
 
-    .path_found:
-    mov qword[x11_unix_socket_path], rdi 
-    mov rax, UNIX_CONNECTION
-    mov qword[x11_display_number], zero_string
-    ; display number set to 0, screen is NULL
-    jmp .end
-
-
-.unix_path_not_specified:
-; Structure for unix path not specified is as follows:
-; [protocol /][domain]:disp_number[.screen]
-; Check for slash (text before slash is protocol), if text before slash 
-; reads unix, ignore,
-; else 0 out slash and  save the protocol, skip past slash.
-;
-; Then check for ':', which must exist.
-; Then check for domain, "unix" is in domain field, ignore, else
-; 0 out ':' and save domain. Skip past the colon, and then check for valid 
-; display number, if not valid then exit. Then check for '.' after disp_num, if it exists
-; 0 it out, and check past it for valid screen number, if not valid, exit
-; Then check for null character at end of string and if doesn't exist, exit
-; If domain doesn't exist, then is a UNIX connection, else a TCP connection
-; If protocol is set but not domain, exit as error
-mov r9, r8 ; to browse path with
-mov rdi, r8
-mov rsi, '/'
-call strchr
-cmp rax, 0
-je .get_domain  ; protocol not set
-mov byte[rax], 0 ; 0 out slash
-inc rax ; move past slash
-mov r9, rax ; save position past slash
-
-mov rdi, r8
-mov rsi, unix
-mov rcx, unix_len
-cld
-rep cmpsb
-jnz .protocol_not_unix; 
-mov r13, PROTOCOL_IS_UNIX  ; If protocol is unix, save as such in r13
-jmp .save_protocol
-.protocol_not_unix:
-mov r13, PROTOCOL_IS_TCP  ; If protocol is not unix, save as such in r13
-.save_protocol:
-mov qword[x11_protocol], r8 ; Save protocol
-
-.get_domain: ; we are at either start of env value or one past slash
-mov rdi, r9
-mov rsi, ':'
-call strchr
-cmp rax, 0
-je exit.failure
-cmp rax, r9
-je .get_display ; no domain, skip and get display
-; There is something in domain field, check if it reads "unix"
-mov rdi, r9
-mov rsi, unix
-mov rcx, unix_len
-cld
-rep cmpsb
-jnz .domain_not_unix 
-mov r12, DOMAIN_IS_UNIX
-jmp .save_domain
-.domain_not_unix:
-mov rdi, r9
-mov rsi, localhost
-mov rcx, localhost_len
-cld
-rep cmpsb
-jnz .domain_not_unix_or_localhost ; Domain is not unix or localhost
-; Domain is localhost
-mov r12, DOMAIN_IS_LOCALHOST
-jmp .save_domain
-.domain_not_unix_or_localhost:
-mov r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
-.save_domain:
-mov byte[rax], 0
-mov qword[x11_domain], r9 ; A domain exists, save it!
-
-.get_display:
-inc rax ; Move past ':' and get display number, if none exists, exit
-mov rdi, rax
-push rdi
-call validate_display_or_screen_number
-cmp rax, -1
-je exit.failure ; not a valid display number
-pop rdi
-mov qword[x11_display_number], rdi
-add rdi, rax ; move past display number
-
-; Screen number
-cmp byte[rdi], '.'
-jne .check_for_null_char
-mov byte[rdi], 0 ; 0 out screen number for domain
-inc rdi
-; Validate screen number
-push rdi
-call validate_display_or_screen_number
-cmp rax, -1
-je exit.failure
-pop rdi
-mov qword[x11_screen_number], rdi
-add rdi, rax
-
-.check_for_null_char:
-cmp byte[rdi], 0
-jne exit.failure ; DISPLAY env doesn't end properly after display or
-                 ; screen number, exit
+			.path_found:
+			mov qword[x11_unix_socket_path], rdi 
+			mov rax, UNIX_CONNECTION
+			mov qword[x11_display_number], zero_string
+			; display number set to 0, screen is NULL
+			jmp .end
 
 
-; Misconfigurations
-; If protocol is set and domain is not set, exit
-cmp r13, PROTOCOL_NOT_SET
-je .end_first_misconfig
-cmp r12, DOMAIN_NOT_SET
-je exit.failure
-.end_first_misconfig:
-; If protocol is unix, and domain is not unix or localhost, exit
-cmp r13, PROTOCOL_IS_UNIX
-je .second_misconfig
-jmp .end_second_misconfig
-.second_misconfig:
-cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
-je exit.failure
-.end_second_misconfig:
-; If protocol is tcp, and domain is unix, exit
-cmp r13, PROTOCOL_IS_TCP
-je .third_misconfig
-jmp .end_third_misconfig
-.third_misconfig:
-cmp r12, DOMAIN_IS_UNIX
-je exit.failure
-.end_third_misconfig:
+		.unix_path_not_specified:
+		; Structure for path not specified is as follows:
+		; [protocol /][domain]:disp_number[.screen]
+		; Check for slash (text before slash is protocol)
+		;
+		; Then check for ':', which must exist.
+		; Then check for domain, "unix" is in domain field, ignore, else
+		; 0 out ':' and save domain. Skip past the colon, and then check for valid 
+		; display number, if not valid then exit. Then check for '.' after disp_num, if it exists
+		; 0 it out, and check past it for valid screen number, if not valid, exit
+		; Then check for null character at end of string and if doesn't exist, exit
+		; If domain doesn't exist, then is a UNIX connection, else a TCP connection
+		; If protocol is set but not domain, exit as error
+		mov r9, r8 ; to browse path with
+		mov rdi, r8
+		mov rsi, '/'
+		call strchr
+		cmp rax, 0
+		je .get_domain  ; protocol not set
+		mov byte[rax], 0 ; 0 out slash
+		inc rax ; move past slash
+		mov r9, rax ; save position past slash
 
-; If DOMAIN_NOT_LOCALHOST_OR_UNIX or PROTOCOL_IS_TCP
-; then its a tcp connection, else unix connection
-cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
-je .is_tcp_connection
-cmp r13, PROTOCOL_IS_TCP
-je .is_tcp_connection
+		mov rdi, r8
+		mov rsi, unix
+		mov rcx, unix_len
+		cld
+		rep cmpsb
+		jnz .protocol_not_unix; 
+		mov r13, PROTOCOL_IS_UNIX  ; If protocol is unix, save as such in r13
+		jmp .save_protocol
+		.protocol_not_unix:
+		mov r13, PROTOCOL_IS_TCP  ; If protocol is not unix, save as such in r13
+		.save_protocol:
+		mov qword[x11_protocol], r8 ; Save protocol
 
-.is_unix_connection:
-mov rax, UNIX_CONNECTION
-jmp .end
+		.get_domain: ; we are at either start of env value or one past slash
+		mov rdi, r9
+		mov rsi, ':'
+		call strchr
+		cmp rax, 0
+		je exit.failure
+		cmp rax, r9
+		je .get_display ; no domain, skip and get display
+		; There is something in domain field, check if it reads "unix"
+		mov rdi, r9
+		mov rsi, unix
+		mov rcx, unix_len
+		cld
+		rep cmpsb
+		jnz .domain_not_unix 
+		mov r12, DOMAIN_IS_UNIX
+		jmp .save_domain
+		.domain_not_unix:
+		mov rdi, r9
+		mov rsi, localhost
+		mov rcx, localhost_len
+		cld
+		rep cmpsb
+		jnz .domain_not_unix_or_localhost ; Domain is not unix or localhost
+		; Domain is localhost
+		mov r12, DOMAIN_IS_LOCALHOST
+		jmp .save_domain
+		.domain_not_unix_or_localhost:
+		mov r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
+		.save_domain:
+		mov byte[rax], 0
+		mov qword[x11_domain], r9 ; A domain exists, save it!
 
-; else is TCP connection
-.is_tcp_connection:
-mov rax, TCP_CONNECTION
+		.get_display:
+		inc rax ; Move past ':' and get display number, if none exists, exit
+		mov rdi, rax
+		push rdi
+		call validate_display_or_screen_number
+		cmp rax, -1
+		je exit.failure ; not a valid display number
+		pop rdi
+		mov qword[x11_display_number], rdi
+		add rdi, rax ; move past display number
 
-.end:
-pop r12
-pop r13
+		; Screen number
+		cmp byte[rdi], '.'
+		jne .check_for_null_char
+		mov byte[rdi], 0 ; 0 out screen number for domain
+		inc rdi
+		; Validate screen number
+		push rdi
+		call validate_display_or_screen_number
+		cmp rax, -1
+		je exit.failure
+		pop rdi
+		mov qword[x11_screen_number], rdi
+		add rdi, rax
+
+		.check_for_null_char:
+		cmp byte[rdi], 0
+		jne exit.failure ; DISPLAY env doesn't end properly after display or
+						 ; screen number, exit
+
+
+		; Misconfigurations
+		; If protocol is set and domain is not set, exit
+		cmp r13, PROTOCOL_NOT_SET
+		je .end_first_misconfig
+		cmp r12, DOMAIN_NOT_SET
+		je exit.failure
+		.end_first_misconfig:
+		; If protocol is unix, and domain is not unix or localhost, exit
+		cmp r13, PROTOCOL_IS_UNIX
+		je .second_misconfig
+		jmp .end_second_misconfig
+		.second_misconfig:
+		cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
+		je exit.failure
+		.end_second_misconfig:
+		; If protocol is tcp, and domain is unix, exit
+		cmp r13, PROTOCOL_IS_TCP
+		je .third_misconfig
+		jmp .end_third_misconfig
+		.third_misconfig:
+		cmp r12, DOMAIN_IS_UNIX
+		je exit.failure
+		.end_third_misconfig:
+
+		; If DOMAIN_NOT_LOCALHOST_OR_UNIX or PROTOCOL_IS_TCP
+		; then its a tcp connection, else unix connection
+		cmp r12, DOMAIN_IS_NOT_UNIX_OR_LOCALHOST
+		je .is_tcp_connection
+		cmp r13, PROTOCOL_IS_TCP
+		je .is_tcp_connection
+
+		.is_unix_connection:
+		mov rax, UNIX_CONNECTION
+		jmp .end
+
+		; else is TCP connection
+		.is_tcp_connection:
+		mov rax, TCP_CONNECTION
+
+		.end:
+		pop r12
+		pop r13
 ret
 
 
